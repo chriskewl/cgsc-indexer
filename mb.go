@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strconv"
 	"fmt"
 	"io"
 	"net/http"
@@ -73,44 +74,61 @@ func (m *MB) get(path string, q url.Values) ([]byte, error) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var lastErr error
-	for try := 0; try < 4; try++ {
-		if wait := 1100*time.Millisecond - time.Since(m.last); wait > 0 {
-			time.Sleep(wait)
-		}
-		req, _ := http.NewRequest("GET", u, nil)
-		req.Header.Set("User-Agent", userAgent)
-		req.Header.Set("Accept", "application/json")
-		resp, err := m.client.Do(req)
-		m.last = time.Now()
-		if err != nil {
-			lastErr = err
-			time.Sleep(2 * time.Second)
-			continue
-		}
-		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode == 503 || resp.StatusCode == 429 {
-			lastErr = fmt.Errorf("MusicBrainz is busy (%d)", resp.StatusCode)
-			time.Sleep(time.Duration(2+try*2) * time.Second)
-			continue
-		}
-		if resp.StatusCode == 404 {
-			return nil, fmt.Errorf("not found")
-		}
-		if resp.StatusCode != 200 {
-			return nil, fmt.Errorf("MusicBrainz answered %d", resp.StatusCode)
-		}
-		m.cacheMu.Lock()
-		m.cache[u] = string(body)
-		m.dirty++
-		m.cacheMu.Unlock()
-		if m.dirty >= 25 {
-			go m.save()
-		}
-		return body, nil
+	if wait := 1100*time.Millisecond - time.Since(m.last); wait > 0 {
+		time.Sleep(wait)
 	}
-	return nil, lastErr
+	req, _ := http.NewRequest("GET", u, nil)
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "application/json")
+	resp, err := m.client.Do(req)
+	m.last = time.Now()
+	if err != nil {
+		return nil, &unavailableError{msg: "MusicBrainz can't be reached (" + shortNetErr(err) + ")"}
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	switch {
+	case resp.StatusCode == 503 || resp.StatusCode == 429 || resp.StatusCode == 502 || resp.StatusCode == 504:
+		ue := &unavailableError{msg: fmt.Sprintf("MusicBrainz is busy (%d)", resp.StatusCode)}
+		if ra, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && ra > 0 {
+			ue.retryAfter = time.Duration(ra) * time.Second
+		}
+		return nil, ue
+	case resp.StatusCode == 404:
+		return nil, fmt.Errorf("not found")
+	case resp.StatusCode != 200:
+		return nil, fmt.Errorf("MusicBrainz answered %d", resp.StatusCode)
+	}
+	m.cacheMu.Lock()
+	m.cache[u] = string(body)
+	m.dirty++
+	m.cacheMu.Unlock()
+	if m.dirty >= 25 {
+		go m.save()
+	}
+	return body, nil
+}
+
+// unavailableError means MusicBrainz is busy (503, 429...) or out of reach:
+// worth waiting and asking again, unlike a real error.
+type unavailableError struct {
+	msg        string
+	retryAfter time.Duration // what MusicBrainz asked for, if it said
+}
+
+func (e *unavailableError) Error() string { return e.msg }
+
+func isUnavailable(err error) (*unavailableError, bool) {
+	ue, ok := err.(*unavailableError)
+	return ue, ok
+}
+
+func shortNetErr(err error) string {
+	s := err.Error()
+	if i := strings.LastIndex(s, ": "); i >= 0 {
+		s = s[i+2:]
+	}
+	return s
 }
 
 // ---------------------------------------------------------------- data

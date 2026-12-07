@@ -15,5 +15,8 @@ First release.
   originals.
 - Plays songs with SIDAmp's Sidplayer engine (ported from SIDAmp for Android): stereo, 8580 or 6581, seeking.
 - Rescans only new, changed and deleted songs, keeping matches and hand-typed tags.
+- When MusicBrainz is busy (503) or out of reach, Match waits (5 s, doubling to 1 minute, or as long as
+  MusicBrainz asks) and tries the same song again until it answers; Stop still works while it waits.
+- Picking a MusicBrainz match is quick: one request, the top pick fetched ahead, tags shown at once.
 - Its own window (Edge app mode); closing it closes the program. Tray icon with Open, the address in use, and
   Quit. Starting it again closes a copy already running.

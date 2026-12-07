@@ -194,11 +194,44 @@ func (a *App) matchJob(folders []string, redo bool) func(ctx context.Context) {
 			for k, v := range row {
 				work[k] = v
 			}
-			if err := a.mb.MatchRow(work); err != nil {
+			err := a.mb.MatchRow(work)
+			// MusicBrainz busy (503) or out of reach: pause on this song and ask
+			// again, for as long as it takes (Stop still works)
+			for backoff := 5 * time.Second; err != nil && ctx.Err() == nil; {
+				ue, busy := isUnavailable(err)
+				if !busy {
+					break
+				}
+				wait := backoff
+				if ue.retryAfter > wait {
+					wait = ue.retryAfter
+				}
+				a.logf("%s: %v. Trying again in %d seconds.", t.file, err, int(wait.Seconds()))
+				a.mu.Lock()
+				a.job.Message = fmt.Sprintf("%v. Waiting %d seconds, then trying %s again…", err, int(wait.Seconds()), t.file)
+				a.mu.Unlock()
+				select {
+				case <-ctx.Done():
+				case <-time.After(wait):
+				}
+				if ctx.Err() != nil {
+					break
+				}
+				backoff = min(backoff*2, time.Minute)
+				err = a.mb.MatchRow(work)
+				if err == nil {
+					a.logf("MusicBrainz is answering again.")
+				}
+			}
+			if ctx.Err() != nil {
+				a.logf("Stopped. The songs not reached yet stay pending.")
+				break
+			}
+			if err != nil {
 				fails++
-				a.logf("%s: %v", t.file, err)
-				if fails >= 3 {
-					a.logf("Stopped: MusicBrainz could not be reached. Check the internet connection and try again.")
+				a.logf("%s: %v (skipped; it stays pending)", t.file, err)
+				if fails >= 5 {
+					a.logf("Stopped after 5 errors in a row.")
 					break
 				}
 				continue
@@ -465,6 +498,13 @@ func (a *App) routes() *http.ServeMux {
 	mux.HandleFunc("/api/candidates", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		c, err := a.mb.Candidates(q.Get("title"), q.Get("artist"))
+		if ue, busy := isUnavailable(err); busy { // one more try after a pause
+			time.Sleep(max(3*time.Second, min(ue.retryAfter, 10*time.Second)))
+			c, err = a.mb.Candidates(q.Get("title"), q.Get("artist"))
+		}
+		if _, busy := isUnavailable(err); busy {
+			err = fmt.Errorf("%v. Try again in a moment", err)
+		}
 		a.mb.save()
 		if err != nil {
 			httpErr(w, err, 502)
@@ -490,6 +530,13 @@ func (a *App) routes() *http.ServeMux {
 			return
 		}
 		d, err := a.mb.Details(b.ID, nil)
+		if ue, busy := isUnavailable(err); busy {
+			time.Sleep(max(3*time.Second, min(ue.retryAfter, 10*time.Second)))
+			d, err = a.mb.Details(b.ID, nil)
+		}
+		if _, busy := isUnavailable(err); busy {
+			err = fmt.Errorf("%v. Try again in a moment", err)
+		}
 		a.mb.save()
 		if err != nil {
 			httpErr(w, err, 502)
