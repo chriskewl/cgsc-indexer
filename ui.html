@@ -849,7 +849,11 @@ function showLog() { $("logtext").textContent = (state.job && state.job.log || [
 // a live connection that drops when this window closes
 let alive;
 function stayAlive() {
-  try { alive = new EventSource("/api/alive"); alive.onerror = () => { alive.close(); setTimeout(stayAlive, 1000); }; } catch (e) {}
+  try {
+    alive = new EventSource("/api/alive");
+    alive.onerror = () => { alive.close(); setTimeout(stayAlive, 1000); };
+    alive.addEventListener("focus", () => { try { window.focus(); } catch (e) {} });  // the tray icon was clicked
+  } catch (e) {}
 }
 stayAlive();
 let saidClosed = false;

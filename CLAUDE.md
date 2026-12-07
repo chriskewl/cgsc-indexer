@@ -56,7 +56,9 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   with no tray, it quits when the `/api/alive` stream drops (a reload reconnects within the 4-second grace).
   Every exit goes through `quitApp` -> `systray.Quit`, so Windows removes the tray icon (never `os.Exit`: it
   leaves a ghost icon). Starting the exe while the same version runs just opens its window (`/api/show`); a
-  different version is asked to quit and replaced.
+  different version is asked to quit and replaced. One window only: `showWindow` focuses the open one
+  (focus_windows.go: EnumWindows by title "CGSC Indexer", restore + SetForegroundWindow), else asks it over the
+  `/api/alive` stream to `window.focus()`, and ignores a repeat within 6 s while one is starting.
 
 ## Releases
 - `Version` in `main.go` (now `1.0R1`). Tags `v*` run `.github/workflows/build-release.yml`: tests, builds the

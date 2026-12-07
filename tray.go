@@ -43,12 +43,12 @@ func runTray(a *App, url string) {
 		addr.Disable()
 		systray.AddSeparator()
 		quit := systray.AddMenuItem("Quit", "Stop "+AppName)
-		systray.SetOnTapped(func() { openWindow(url, a.cfgDir) })
+		systray.SetOnTapped(func() { a.showWindow(url) })
 		go func() {
 			for {
 				select {
 				case <-open.ClickedCh:
-					openWindow(url, a.cfgDir)
+					a.showWindow(url)
 				case <-quit.ClickedCh:
 					a.quitApp()
 					return

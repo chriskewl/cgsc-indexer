@@ -70,6 +70,8 @@ type App struct {
 	mb       *MB
 	lastPing time.Time
 	quitting bool
+	lastOpen time.Time // when a window was last opened
+	focusChs map[chan struct{}]struct{}
 	quitCh   chan struct{}
 	quitOnce sync.Once
 	closedAt time.Time
@@ -376,12 +378,18 @@ func (a *App) routes() *http.ServeMux {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-store")
+		focus := make(chan struct{}, 1)
 		a.mu.Lock()
 		a.windows++
 		a.everOpen = true
+		if a.focusChs == nil {
+			a.focusChs = map[chan struct{}]struct{}{}
+		}
+		a.focusChs[focus] = struct{}{}
 		a.mu.Unlock()
 		defer func() {
 			a.mu.Lock()
+			delete(a.focusChs, focus)
 			a.windows--
 			if a.windows == 0 {
 				a.closedAt = time.Now()
@@ -399,6 +407,9 @@ func (a *App) routes() *http.ServeMux {
 			case <-t.C:
 				fmt.Fprint(w, ": still here\n\n")
 				fl.Flush()
+			case <-focus:
+				fmt.Fprint(w, "event: focus\ndata: 1\n\n")
+				fl.Flush()
 			}
 		}
 	})
@@ -408,7 +419,7 @@ func (a *App) routes() *http.ServeMux {
 			http.NotFound(w, r)
 			return
 		}
-		go openWindow("http://"+r.Host+"/", a.cfgDir)
+		go a.showWindow("http://" + r.Host + "/")
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("/api/closed", func(w http.ResponseWriter, r *http.Request) {
@@ -919,6 +930,37 @@ func roots() []string {
 	return out
 }
 
+// showWindow brings the open window to the front, or opens one if there is
+// none, so clicking the tray icon twice never makes two windows.
+func (a *App) showWindow(url string) {
+	a.mu.Lock()
+	open := a.windows > 0
+	opening := !open && time.Since(a.lastOpen) < 6*time.Second // one is on its way
+	if !open && !opening {
+		a.lastOpen = time.Now()
+	}
+	a.mu.Unlock()
+	if (open || opening) && focusWindow() {
+		return
+	}
+	if opening {
+		return // a quick second click: the first window is still starting
+	}
+	if open {
+		// couldn't reach it from here: ask the open window to come forward itself
+		a.mu.Lock()
+		for ch := range a.focusChs {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+		}
+		a.mu.Unlock()
+		return
+	}
+	openWindow(url, a.cfgDir)
+}
+
 // openWindow shows the app in its own window: Microsoft Edge in app mode
 // (no tabs or address bar), else a tab in the default browser.
 func openWindow(url, cfgDir string) {
@@ -1019,7 +1061,7 @@ func main() {
 	if os.Getenv("CGSCIDX_LOGSTDERR") != "" {
 		log.SetOutput(os.Stderr)
 	}
-	go openWindow(url, cfgDir)
+	go a.showWindow(url)
 
 	go func() { log.Fatal(http.Serve(ln, a.routes())) }()
 	// closing the window (X): its live connection drops (and it says so as it
