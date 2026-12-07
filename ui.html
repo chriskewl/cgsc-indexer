@@ -354,6 +354,14 @@
       <div class="srow"><label for="minScore">Match automatically when title and artist agree and MusicBrainz's score is at least</label>
         <input type="number" id="minScore" min="50" max="100" step="1" style="width: 70px"></div>
 
+      <div id="closeSection">
+      <h3>Closing the Window</h3>
+      <label class="sradio"><input type="radio" name="onclose" value="tray" id="closeTray">
+        <span><b>Keep Running in the Tray</b><br><span class="muted">Click the tray icon to open the window again, or right-click it and choose Quit. Scans and matches carry on.</span></span></label>
+      <label class="sradio"><input type="radio" name="onclose" value="quit" id="closeQuit">
+        <span><b>Quit</b><br><span class="muted">Closing the window stops CGSC Indexer.</span></span></label>
+      </div>
+
       <h3>Playback</h3>
       <div class="srow"><label for="defSid">Start songs on the</label>
         <select id="defSid"><option value="8580">8580</option><option value="6581">6581</option></select><span class="muted">SID chip</span></div>
@@ -805,6 +813,8 @@ async function openSettings() {
     $("mbServer").value = st.mbServer || ""; $("mbKey").value = st.mbKey || "";
     $("minScore").value = st.minScore || 90;
     $("defSid").value = st.sid || "8580";
+    $("closeSection").style.display = st.hasTray ? "" : "none";
+    $("closeTray").checked = st.onClose !== "quit"; $("closeQuit").checked = st.onClose === "quit";
     $("mbTestNote").textContent = "";
     showOwn();
     $("settings").classList.add("on");
@@ -827,7 +837,7 @@ async function saveSettings() {
   try {
     const st = await api("/api/settings", {
       mbServer: own ? $("mbServer").value.trim() : "", mbKey: own ? $("mbKey").value.trim() : "",
-      minScore: +$("minScore").value || 90, sid: $("defSid").value});
+      minScore: +$("minScore").value || 90, sid: $("defSid").value, onClose: $("closeQuit").checked ? "quit" : "tray"});
     sidModel = st.sid; try { localStorage.setItem("sid", sidModel); } catch (e) {}
     $("sidchip").textContent = "SID " + sidModel;
     closeModal("settings"); toast("Settings saved.");

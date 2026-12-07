@@ -42,9 +42,10 @@ By Chris Kewl. More at [chriskewl.com](https://chriskewl.com).
 3. Choose the CGSC folder (the one holding the composer folders), tick some folders, press **Scan**, then
    **Match**.
 
-The window is a Microsoft Edge app window (Edge ships with Windows 10 and 11). Closing it closes the program.
-While it runs, its icon sits in the tray by the clock: click it to open the window again, or right-click for
-**Quit**. Starting it again closes any copy already running.
+The window is a Microsoft Edge app window (Edge ships with Windows 10 and 11). While CGSC Indexer runs, its icon
+sits in the tray by the clock. Closing the window leaves it running there (scans and matches carry on): click the
+icon to open the window again, or right-click it and choose **Quit**. Settings can make closing the window quit
+instead. Starting `cgsc-indexer.exe` again while it's running just opens its window.
 
 ## The files it writes
 

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"fyne.io/systray"
 )
 
 const Version = "1.0R1"
@@ -36,6 +38,7 @@ type Settings struct {
 	MBKey    string `json:"mbKey"`    // its access key
 	MinScore int    `json:"minScore"` // automatic-match cutoff (0 = 90)
 	SID      string `json:"sid"`      // default SID chip for playback: 8580 or 6581
+	OnClose  string `json:"onClose"`  // closing the window: "tray" (default, keep running there) or "quit"
 }
 
 func (a *App) applySettings() {
@@ -67,6 +70,8 @@ type App struct {
 	mb       *MB
 	lastPing time.Time
 	quitting bool
+	quitCh   chan struct{}
+	quitOnce sync.Once
 	closedAt time.Time
 	windows  int
 	everOpen bool
@@ -355,9 +360,11 @@ func (a *App) routes() *http.ServeMux {
 		}
 		writeJSON(w, map[string]bool{"ok": true})
 		go func() {
-			a.shutdown()
-			time.Sleep(2500 * time.Millisecond) // let the window see it
-			os.Exit(0)
+			a.mu.Lock()
+			a.quitting = true // the window sees this and says so
+			a.mu.Unlock()
+			time.Sleep(2500 * time.Millisecond)
+			a.quitApp()
 		}()
 	})
 	// each open window holds this connection; it drops the moment the window closes
@@ -395,6 +402,15 @@ func (a *App) routes() *http.ServeMux {
 			}
 		}
 	})
+	// a second start of the program asks the running one to open its window
+	mux.HandleFunc("/api/show", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			http.NotFound(w, r)
+			return
+		}
+		go openWindow("http://"+r.Host+"/", a.cfgDir)
+		writeJSON(w, map[string]bool{"ok": true})
+	})
 	mux.HandleFunc("/api/closed", func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		if a.windows <= 1 {
@@ -420,6 +436,10 @@ func (a *App) routes() *http.ServeMux {
 			a.mu.Lock()
 			a.settings.MBServer, a.settings.MBKey = strings.TrimSpace(b.MBServer), strings.TrimSpace(b.MBKey)
 			a.settings.MinScore, a.settings.SID = b.MinScore, b.SID
+			if b.OnClose != "quit" {
+				b.OnClose = "tray"
+			}
+			a.settings.OnClose = b.OnClose
 			a.saveSettings()
 			a.applySettings()
 			a.mu.Unlock()
@@ -433,7 +453,11 @@ func (a *App) routes() *http.ServeMux {
 		if out.SID == "" {
 			out.SID = "8580"
 		}
-		writeJSON(w, out)
+		if out.OnClose == "" {
+			out.OnClose = "tray"
+		}
+		writeJSON(w, map[string]any{"archive": out.Archive, "mbServer": out.MBServer, "mbKey": out.MBKey,
+			"minScore": out.MinScore, "sid": out.SID, "onClose": out.OnClose, "hasTray": hasTray()})
 	})
 	mux.HandleFunc("/api/openfolder", func(w http.ResponseWriter, r *http.Request) {
 		root := a.root()
@@ -800,6 +824,26 @@ func (a *App) routes() *http.ServeMux {
 	return mux
 }
 
+// quitApp ends the program: stops any job, saves, and - with a tray icon -
+// goes through the tray so Windows removes the icon.
+func (a *App) quitApp() {
+	a.quitOnce.Do(func() {
+		a.shutdown()
+		if trayRunning.Load() {
+			systray.Quit() // runTray returns, then main does
+		} else {
+			close(a.quitCh)
+		}
+	})
+}
+
+// keepsRunning says whether closing the window leaves the program in the tray.
+func (a *App) keepsRunning() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return hasTray() && a.settings.OnClose != "quit"
+}
+
 // shutdown stops any job, saves the MusicBrainz answers and tells open
 // windows that the program has closed.
 func (a *App) shutdown() {
@@ -913,7 +957,7 @@ func main() {
 		log.SetOutput(lf)
 	}
 	backupRoot = filepath.Join(cfgDir, "backups")
-	a := &App{cfgDir: cfgDir, mb: newMB(filepath.Join(cfgDir, "musicbrainz-cache.json"))}
+	a := &App{quitCh: make(chan struct{}), cfgDir: cfgDir, mb: newMB(filepath.Join(cfgDir, "musicbrainz-cache.json"))}
 	if d, err := os.ReadFile(filepath.Join(cfgDir, "settings.json")); err == nil {
 		json.Unmarshal(d, &a.settings)
 	}
@@ -936,9 +980,22 @@ func main() {
 		oldURL := strings.TrimSpace(string(old))
 		if strings.HasPrefix(oldURL, "http://127.0.0.1:") {
 			c := &http.Client{Timeout: 2 * time.Second}
+			// the same version already running (in the tray, say): open its window and stop here
+			if resp, err := c.Get(oldURL + "api/state"); err == nil {
+				var st struct{ Version string }
+				json.NewDecoder(resp.Body).Decode(&st)
+				resp.Body.Close()
+				if st.Version == Version {
+					if r2, err := c.Post(oldURL+"api/show", "application/json", strings.NewReader("{}")); err == nil {
+						r2.Body.Close()
+						return
+					}
+				}
+			}
+			// another version: close it, this one takes over
 			if resp, err := c.Post(oldURL+"api/quit", "application/json", strings.NewReader("{}")); err == nil {
 				resp.Body.Close()
-				time.Sleep(1500 * time.Millisecond)
+				time.Sleep(3500 * time.Millisecond)
 			}
 		}
 	}
@@ -965,21 +1022,24 @@ func main() {
 	go openWindow(url, cfgDir)
 
 	go func() { log.Fatal(http.Serve(ln, a.routes())) }()
-	// closing the window (X) quits: its live connection drops (and it says so
-	// as it closes). A reload reconnects at once, so allow a few seconds.
-	// With no window at all for 3 minutes, quit too.
+	// closing the window (X): its live connection drops (and it says so as it
+	// closes; a reload reconnects at once, so allow a few seconds). Then quit -
+	// unless the program stays in the tray, which is the default.
 	go func() {
 		start := time.Now()
 		for range time.Tick(time.Second) {
+			if a.keepsRunning() || os.Getenv("CGSCIDX_STAY") != "" {
+				continue
+			}
 			a.mu.Lock()
 			wins, ever, closed, last := a.windows, a.everOpen, a.closedAt, a.lastPing
 			a.mu.Unlock()
 			gone := wins == 0 && ever && !closed.IsZero() && time.Since(closed) > 4*time.Second && last.Before(closed.Add(time.Second))
 			never := !ever && time.Since(start) > 3*time.Minute
-			if (gone || never) && os.Getenv("CGSCIDX_STAY") == "" {
+			if gone || never {
 				log.Println("window closed: quitting")
-				a.shutdown()
-				os.Exit(0)
+				a.quitApp()
+				return
 			}
 		}
 	}()

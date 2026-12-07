@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"os"
 	"runtime"
+	"sync/atomic"
 
 	"fyne.io/systray"
 )
@@ -16,11 +17,24 @@ var trayIcon []byte
 
 // runTray blocks until Quit is chosen. Where there is no tray (or when
 // CGSCIDX_NOTRAY is set) it simply waits forever.
+// trayRunning is true while the tray icon is up; quitting then goes through
+// systray.Quit, which removes the icon (an os.Exit would leave a ghost icon
+// in the notification area until the mouse passes over it).
+var trayRunning atomic.Bool
+
+// hasTray says whether this computer gets a tray icon.
+func hasTray() bool {
+	return runtime.GOOS == "windows" && os.Getenv("CGSCIDX_NOTRAY") == ""
+}
+
 func runTray(a *App, url string) {
-	if runtime.GOOS != "windows" || os.Getenv("CGSCIDX_NOTRAY") != "" {
-		select {}
+	if !hasTray() {
+		<-a.quitCh
+		return
 	}
+	go func() { <-a.quitCh; systray.Quit() }() // a quit that came before the icon was up
 	systray.Run(func() {
+		trayRunning.Store(true)
 		systray.SetIcon(trayIcon)
 		systray.SetTitle(AppName)
 		systray.SetTooltip(AppName + " " + Version + "\n" + url)
@@ -36,11 +50,10 @@ func runTray(a *App, url string) {
 				case <-open.ClickedCh:
 					openWindow(url, a.cfgDir)
 				case <-quit.ClickedCh:
-					a.shutdown()
-					systray.Quit()
+					a.quitApp()
 					return
 				}
 			}
 		}()
-	}, func() {})
+	}, func() { trayRunning.Store(false) })
 }

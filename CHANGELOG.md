@@ -47,5 +47,7 @@ First release.
 - Refresh button for the folder list; it also looks again when you come back to the window.
 - Rows written by an older version are refreshed on the next scan, keeping matches and tags. Hand-set tags are
   always kept, and each `index.csv` is backed up before it changes.
-- Its own window (Edge app mode); closing it closes the program. Tray icon with Open, the address in use, and
+- Closing the window leaves CGSC Indexer in the tray (or quits, if Settings says so); the tray icon is removed
+  properly when it quits; starting it again while it runs just opens the window.
+- Its own window (Edge app mode). Tray icon with Open, the address in use, and
   Quit. Starting it again closes a copy already running.

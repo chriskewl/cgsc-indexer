@@ -52,7 +52,11 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
 - Timing: the player is called 60 times a second (NTSC CIA 17,045 cycles at 1,022,727 Hz, JIF shifts it by 64);
   LN/ME are player ticks.
 - The window: Edge `--app` with its own profile in `%APPDATA%\cgsc-indexer\window`, else the default browser.
-  Closing the window quits (its `/api/alive` stream drops; a reload reconnects within the 4-second grace).
+  Closing the window keeps the program in the tray by default (Settings: "onClose" tray|quit); with "quit", or
+  with no tray, it quits when the `/api/alive` stream drops (a reload reconnects within the 4-second grace).
+  Every exit goes through `quitApp` -> `systray.Quit`, so Windows removes the tray icon (never `os.Exit`: it
+  leaves a ghost icon). Starting the exe while the same version runs just opens its window (`/api/show`); a
+  different version is asked to quit and replaced.
 
 ## Releases
 - `Version` in `main.go` (now `1.0R1`). Tags `v*` run `.github/workflows/build-release.yml`: tests, builds the
