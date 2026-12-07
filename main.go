@@ -30,7 +30,21 @@ var logoSVG []byte
 const AppName = "CGSC Indexer"
 
 type Settings struct {
-	Archive string `json:"archive"`
+	Archive  string `json:"archive"`
+	MBServer string `json:"mbServer"` // your own MusicBrainz server ("" = MusicBrainz.org)
+	MBKey    string `json:"mbKey"`    // its access key
+	MinScore int    `json:"minScore"` // automatic-match cutoff (0 = 90)
+	SID      string `json:"sid"`      // default SID chip for playback: 8580 or 6581
+}
+
+func (a *App) applySettings() {
+	a.mb.SetServer(a.settings.MBServer, a.settings.MBKey)
+	a.mb.cfgMu.Lock()
+	a.mb.MinScore = a.settings.MinScore
+	if a.mb.MinScore == 0 {
+		a.mb.MinScore = 90
+	}
+	a.mb.cfgMu.Unlock()
 }
 
 type Job struct {
@@ -387,6 +401,60 @@ func (a *App) routes() *http.ServeMux {
 		}
 		a.mu.Unlock()
 		w.WriteHeader(204)
+	})
+	mux.HandleFunc("/api/settings", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			var b Settings
+			if err := readBody(r, &b); err != nil {
+				httpErr(w, err, 400)
+				return
+			}
+			if b.MinScore != 0 && (b.MinScore < 50 || b.MinScore > 100) {
+				httpErr(w, fmt.Errorf("the match cutoff must be between 50 and 100"), 400)
+				return
+			}
+			if b.SID != "6581" {
+				b.SID = "8580"
+			}
+			a.mu.Lock()
+			a.settings.MBServer, a.settings.MBKey = strings.TrimSpace(b.MBServer), strings.TrimSpace(b.MBKey)
+			a.settings.MinScore, a.settings.SID = b.MinScore, b.SID
+			a.saveSettings()
+			a.applySettings()
+			a.mu.Unlock()
+		}
+		a.mu.Lock()
+		out := a.settings
+		a.mu.Unlock()
+		if out.MinScore == 0 {
+			out.MinScore = 90
+		}
+		if out.SID == "" {
+			out.SID = "8580"
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("/api/openfolder", func(w http.ResponseWriter, r *http.Request) {
+		root := a.root()
+		if root == "" || runtime.GOOS != "windows" {
+			httpErr(w, fmt.Errorf("no archive folder"), 400)
+			return
+		}
+		exec.Command("explorer", root).Start()
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/api/mbtest", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Server, Key string }
+		if err := readBody(r, &b); err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		took, err := a.mb.Test(b.Server, b.Key)
+		if err != nil {
+			httpErr(w, err, 502)
+			return
+		}
+		writeJSON(w, map[string]any{"ms": took.Milliseconds()})
 	})
 	mux.HandleFunc("/api/archive", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ Path string }
@@ -823,6 +891,11 @@ func main() {
 	a := &App{cfgDir: cfgDir, mb: newMB(filepath.Join(cfgDir, "musicbrainz-cache.json"))}
 	if d, err := os.ReadFile(filepath.Join(cfgDir, "settings.json")); err == nil {
 		json.Unmarshal(d, &a.settings)
+	}
+	a.applySettings()
+	a.mb.Notify = func(msg string) { a.logf("%s", msg) }
+	if v := os.Getenv("CGSCIDX_OWN_MB"); v != "" { // for testing
+		a.mb.SetServer(v, os.Getenv("CGSCIDX_OWN_KEY"))
 	}
 	if len(os.Args) > 1 {
 		if st, err := os.Stat(os.Args[1]); err == nil && st.IsDir() {

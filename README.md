@@ -64,6 +64,18 @@ slowing down by itself if MusicBrainz says it is busy) and names
 itself in every request. Answers are saved on your computer, so a song is never looked up twice. MusicBrainz data
 is CC0 / CC BY-NC-SA: see [musicbrainz.org/doc/About/Data_License](https://musicbrainz.org/doc/About/Data_License).
 
+### Your own MusicBrainz server
+
+MusicBrainz.org allows about one request a second, so matching the whole CGSC takes about half a day. With a
+private copy of MusicBrainz, matching takes minutes: in **Settings**, choose **Your Own Server**, enter its address
+and access key, and press **Test Connection**. If it stops answering, CGSC Indexer uses MusicBrainz.org until it's
+back. How to set one up: [docs/MUSICBRAINZ-SERVER.md](docs/MUSICBRAINZ-SERVER.md).
+
+## Settings
+
+The **Settings** page (top right) holds the archive folder, the MusicBrainz server (MusicBrainz.org, or your own with
+an access key), the score an automatic match needs (90 by default), and the SID chip songs start on.
+
 ## Where things are kept
 
 - The `index.csv` and `folders.csv` files: in the collection's folders.

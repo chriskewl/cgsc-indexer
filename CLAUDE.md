@@ -39,7 +39,12 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   name the .WDS maker (SY). SY: title card, else .WDS, else arranger (Chris's rule). In a .WDS, $00 ends a line.
 - Pictures: `decodePicture` (pic.go) by load address ($6000 Koala, $5C00 Doodle), trims padding, unpacks GG/JJ
   ($FE value count). Pairing rules in `listSongs`.
-- MusicBrainz: one request every ~1.5 s with random jitter (its limit is ~1/s per IP, averaged; going over
+- Own MusicBrainz server (Settings): address + access key, sent as `Authorization: Bearer <key>`; no pacing; out
+  of reach -> MusicBrainz.org for 5 minutes. The server brief is `docs/MUSICBRAINZ-SERVER.md` (Chris's WAN Proxmox,
+  musicbrainz-docker behind Caddy). The cache is keyed without the server, so answers are shared.
+- Settings (`%APPDATA%\cgsc-indexer\settings.json`): archive, mbServer, mbKey, minScore (auto-match cutoff,
+  default 90), sid (default SID chip).
+- MusicBrainz.org: one request every ~1.5 s with random jitter (its limit is ~1/s per IP, averaged; going over
   declines everything with 503), doubling up to 8 s after a 503 and easing back after successes; User-Agent `cgsc-indexer/<version> ( https://chriskewl.com )`,
   answers cached in `%APPDATA%\cgsc-indexer\musicbrainz-cache.json`. Only contacted on Match or a review search.
 - Timing: the player is called 60 times a second (NTSC CIA 17,045 cycles at 1,022,727 Hz, JIF shifts it by 64);

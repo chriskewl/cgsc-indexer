@@ -15,6 +15,10 @@ First release.
   originals.
 - Plays songs with SIDAmp's Sidplayer engine (ported from SIDAmp for Android): stereo, 8580 or 6581, seeking.
 - Rescans only new, changed and deleted songs, keeping matches and hand-typed tags.
+- Settings page: archive folder (Change, Open in Explorer), MusicBrainz server (MusicBrainz.org, or your own
+  server with an address and access key, with Test Connection), the automatic-match cutoff, the default SID chip.
+- Your own MusicBrainz server: no waiting between lookups; falls back to MusicBrainz.org if it's down. Setup
+  brief in docs/MUSICBRAINZ-SERVER.md.
 - MusicBrainz lookups are paced at about one every 1.5 seconds, at slightly random intervals, and slow down by
   themselves after a 503, so Match stays under MusicBrainz's per-connection limit.
 - When MusicBrainz is busy (503) or out of reach, Match waits (5 s, doubling to 1 minute, or as long as

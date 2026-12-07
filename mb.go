@@ -32,6 +32,12 @@ type MB struct {
 	dirty    int
 	client   *http.Client
 	Offline  bool
+
+	cfgMu        sync.Mutex
+	Server, Key  string    // your own MusicBrainz server, and its access key ("" = MusicBrainz.org)
+	ownDownUntil time.Time // yours was out of reach: MusicBrainz.org until then
+	MinScore     int       // automatic matches need this MusicBrainz score or more
+	Notify       func(string)
 }
 
 func newMB(cachePath string) *MB {
@@ -42,6 +48,14 @@ func newMB(cachePath string) *MB {
 	if d, err := os.ReadFile(cachePath); err == nil {
 		json.Unmarshal(d, &m.cache)
 	}
+	// answers saved by earlier versions were keyed by the whole address
+	for k, v := range m.cache {
+		if i := strings.Index(k, "/ws/2/"); i >= 0 {
+			delete(m.cache, k)
+			m.cache[k[i+len("/ws/2"):]] = v
+		}
+	}
+	m.MinScore = 90
 	return m
 }
 
@@ -59,16 +73,21 @@ func (m *MB) save() {
 	m.dirty = 0
 }
 
-// get fetches a MusicBrainz URL, from the cache when it was asked before.
+// cacheKey is a request without its server, so answers from MusicBrainz.org
+// and from your own copy of it are shared.
+func cacheKey(path string, q url.Values) string { return path + "?" + q.Encode() }
+
+// get fetches a MusicBrainz web-service path, from the cache when it was
+// asked before; else from your own server if one is set (no pacing), else -
+// or if yours is down - from MusicBrainz.org at its polite pace.
 func (m *MB) get(path string, q url.Values) ([]byte, error) {
-	u := mbBase + path
 	if q == nil {
 		q = url.Values{}
 	}
 	q.Set("fmt", "json")
-	u += "?" + q.Encode()
+	key := cacheKey(path, q)
 	m.cacheMu.Lock()
-	if v, ok := m.cache[u]; ok {
+	if v, ok := m.cache[key]; ok {
 		m.cacheMu.Unlock()
 		return []byte(v), nil
 	}
@@ -76,50 +95,144 @@ func (m *MB) get(path string, q url.Values) ([]byte, error) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	// MusicBrainz allows about one request a second per IP, averaged, and
-	// declines everything while you're over. Stay well under it, at random
-	// intervals as MusicBrainz asks, and back off after a 503.
-	if m.gap < minGap {
-		m.gap = minGap
-	}
-	if wait := m.gap + time.Duration(rand.Int63n(int64(300*time.Millisecond))) - time.Since(m.last); wait > 0 {
-		time.Sleep(wait)
-	}
-	req, _ := http.NewRequest("GET", u, nil)
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "application/json")
-	resp, err := m.client.Do(req)
-	m.last = time.Now()
-	if err != nil {
-		m.slower()
-		return nil, &unavailableError{msg: "MusicBrainz can't be reached (" + shortNetErr(err) + ")"}
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	switch {
-	case resp.StatusCode == 503 || resp.StatusCode == 429 || resp.StatusCode == 502 || resp.StatusCode == 504:
-		m.slower()
-		ue := &unavailableError{msg: fmt.Sprintf("MusicBrainz is busy (%d)", resp.StatusCode)}
-		if ra, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && ra > 0 {
-			ue.retryAfter = time.Duration(ra) * time.Second
+	var body []byte
+	var err error
+	if own, okey := m.ownServer(); own != "" {
+		body, err = m.fetch(own+path+"?"+q.Encode(), okey)
+		if _, down := isUnavailable(err); down {
+			// your server is out of reach: use MusicBrainz.org for a few minutes
+			m.ownDownUntil = time.Now().Add(5 * time.Minute)
+			m.note("Your MusicBrainz server isn't answering (" + err.Error() + "); using MusicBrainz.org for now.")
+			body, err = m.politeFetch(mbBase + path + "?" + q.Encode())
 		}
-		return nil, ue
-	case resp.StatusCode == 404:
-		return nil, fmt.Errorf("not found")
-	case resp.StatusCode != 200:
-		return nil, fmt.Errorf("MusicBrainz answered %d", resp.StatusCode)
+	} else {
+		body, err = m.politeFetch(mbBase + path + "?" + q.Encode())
 	}
-	if m.gap > minGap { // answering again: ease back toward the normal pace
-		m.gap = max(minGap, m.gap*9/10)
+	if err != nil {
+		return nil, err
 	}
 	m.cacheMu.Lock()
-	m.cache[u] = string(body)
+	m.cache[key] = string(body)
 	m.dirty++
 	m.cacheMu.Unlock()
 	if m.dirty >= 25 {
 		go m.save()
 	}
 	return body, nil
+}
+
+// ownServer returns your server's ws/2 address and access key, unless none is
+// set or it was out of reach a moment ago.
+func (m *MB) ownServer() (string, string) {
+	m.cfgMu.Lock()
+	defer m.cfgMu.Unlock()
+	if m.Server == "" || time.Now().Before(m.ownDownUntil) {
+		return "", ""
+	}
+	return wsBase(m.Server), m.Key
+}
+
+// wsBase turns what someone typed ("mb.example.com", "https://mb.example.com/")
+// into the web-service address.
+func wsBase(server string) string {
+	s := strings.TrimRight(strings.TrimSpace(server), "/")
+	if !strings.HasPrefix(s, "http://") && !strings.HasPrefix(s, "https://") {
+		s = "https://" + s
+	}
+	if !strings.HasSuffix(s, "/ws/2") {
+		s += "/ws/2"
+	}
+	return s
+}
+
+// politeFetch asks MusicBrainz.org: about one request every 1.5 s, at random
+// intervals as MusicBrainz asks, slower after a 503 (its limit is about one a
+// second per connection, averaged, and it refuses everything while you're over).
+func (m *MB) politeFetch(u string) ([]byte, error) {
+	if m.gap < minGap {
+		m.gap = minGap
+	}
+	if wait := m.gap + time.Duration(rand.Int63n(int64(300*time.Millisecond))) - time.Since(m.last); wait > 0 {
+		time.Sleep(wait)
+	}
+	body, err := m.fetch(u, "")
+	m.last = time.Now()
+	if _, busy := isUnavailable(err); busy {
+		m.slower()
+	} else if err == nil && m.gap > minGap { // answering again: ease back toward the normal pace
+		m.gap = max(minGap, m.gap*9/10)
+	}
+	return body, err
+}
+
+// fetch makes one request; key, if set, goes as "Authorization: Bearer <key>".
+func (m *MB) fetch(u, key string) ([]byte, error) {
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "application/json")
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	resp, err := m.client.Do(req)
+	if err != nil {
+		return nil, &unavailableError{msg: "can't be reached: " + shortNetErr(err)}
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	switch {
+	case resp.StatusCode == 503 || resp.StatusCode == 429 || resp.StatusCode == 502 || resp.StatusCode == 504:
+		ue := &unavailableError{msg: fmt.Sprintf("MusicBrainz is busy (%d)", resp.StatusCode)}
+		if ra, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && ra > 0 {
+			ue.retryAfter = time.Duration(ra) * time.Second
+		}
+		return nil, ue
+	case resp.StatusCode == 401 || resp.StatusCode == 403:
+		return nil, fmt.Errorf("the server refused the access key (%d)", resp.StatusCode)
+	case resp.StatusCode == 404:
+		return nil, fmt.Errorf("not found")
+	case resp.StatusCode != 200:
+		return nil, fmt.Errorf("MusicBrainz answered %d", resp.StatusCode)
+	}
+	return body, nil
+}
+
+// SetServer chooses your own MusicBrainz server ("" = MusicBrainz.org).
+func (m *MB) SetServer(server, key string) {
+	m.cfgMu.Lock()
+	m.Server, m.Key = strings.TrimSpace(server), strings.TrimSpace(key)
+	m.ownDownUntil = time.Time{}
+	m.cfgMu.Unlock()
+}
+
+// Test asks a server (yours, or MusicBrainz.org when server is "") for one
+// recording and says how long it took.
+func (m *MB) Test(server, key string) (time.Duration, error) {
+	base := mbBase
+	if strings.TrimSpace(server) != "" {
+		base = wsBase(server)
+	}
+	q := url.Values{"query": {`recording:"Yesterday" AND artist:"The Beatles"`}, "limit": {"1"}, "fmt": {"json"}}
+	start := time.Now()
+	body, err := m.fetch(base+"/recording?"+q.Encode(), strings.TrimSpace(key))
+	if err != nil {
+		return 0, err
+	}
+	var r struct {
+		Recordings []mbRecording `json:"recordings"`
+	}
+	if json.Unmarshal(body, &r) != nil {
+		return 0, fmt.Errorf("that address answered, but not like a MusicBrainz server")
+	}
+	return time.Since(start), nil
+}
+
+func (m *MB) note(msg string) {
+	if m.Notify != nil {
+		m.Notify(msg)
+	}
 }
 
 const (
@@ -532,7 +645,7 @@ func (m *MB) MatchRow(r Row) error {
 	top := recs[0]
 	r["MB_ID"] = top.ID
 	r["MB_SCORE"] = fmt.Sprint(top.Score)
-	if artist != "" && top.Score >= 90 && titleMatches(title, top.Title) && artistMatches(artist, creditName(top.ArtistCredit)) {
+	if artist != "" && top.Score >= m.minScore() && titleMatches(title, top.Title) && artistMatches(artist, creditName(top.ArtistCredit)) {
 		d, err := m.Details(top.ID, &top)
 		if err != nil {
 			return err
@@ -571,4 +684,13 @@ func (m *MB) Prefetch(recID string) {
 		m.Details(recID, nil)
 		m.save()
 	}()
+}
+
+func (m *MB) minScore() int {
+	m.cfgMu.Lock()
+	defer m.cfgMu.Unlock()
+	if m.MinScore < 50 || m.MinScore > 100 {
+		return 90
+	}
+	return m.MinScore
 }
