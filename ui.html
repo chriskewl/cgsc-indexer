@@ -153,6 +153,7 @@
         <button onclick="checkAll(true)">All</button>
         <button onclick="checkAll(false)">None</button>
         <button onclick="checkChanged()">Changed</button>
+        <button onclick="refreshFolders()" title="Look for new and changed songs again">Refresh</button>
         <span class="sp" style="flex:1"></span>
         <button class="primary" id="btnScan" onclick="scan()">Scan</button>
         <button class="primary" id="btnMatch" onclick="match()">Match</button>
@@ -352,6 +353,14 @@ function renderFolders() {
     saveChecked(); renderFolders(); loadSongs();
   });
 }
+async function refreshFolders(quiet) {
+  if (!state.archive || (state.job && state.job.running)) return;
+  await loadFolders();
+  if (!quiet) toast("Folder list refreshed.");
+}
+// coming back to the window (after copying files in Explorer, say): look again
+let lastFocusCheck = 0;
+addEventListener("focus", () => { if (Date.now() - lastFocusCheck > 5000) { lastFocusCheck = Date.now(); refreshFolders(true); } });
 function checkAll(on) { checked = on ? new Set(folders.map(f => f.folder)) : new Set(); saveChecked(); renderFolders(); loadSongs(); }
 function checkChanged() { checked = new Set(folders.filter(f => !f.indexed || f.changed).map(f => f.folder)); saveChecked(); renderFolders(); loadSongs(); }
 

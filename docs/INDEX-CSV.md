@@ -33,10 +33,10 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 | `RD` | Released: the date a `.SAX` was packaged (blank for loose files) |
 | `GN` | Genre |
 | `BP` | BPM |
-| `CO` | Composer |
-| `LY` | Lyricist |
+| `CO` | Composer: from the song's text ("MUSIC BY…", "WORDS AND MUSIC BY…") or MusicBrainz |
+| `LY` | Lyricist (who wrote the original song's words): from the song's text ("WORDS BY…", "LYRICS BY…", also in the `.WDS`) or MusicBrainz |
 | `AN` | Arranger (SIDranged by): the composer folder's name for loose files |
-| `SY` | Synced by (who timed the lyrics) |
+| `SY` | Synced by (who made the `.WDS` lyrics), only for songs with lyrics: the person the title card or the `.WDS` names ("SID & EXT WDS BY…", "EXTENDED WORDS BY…", "WDS BY…" in the `.WDS`), else the arranger |
 | `LN` | Song length in player ticks (60 a second): from a `.SAX`, else worked out by playing the song silently with SIDAmp's engine until every voice reaches HLT |
 | `ME` | Music end in player ticks: where the last note ends for good (what GAPLESS uses), from a `.SAX` or worked out the same way |
 | `LENGTH` | `LN` as m:ss, or `endless` for a song that never reaches HLT (still playing after an hour) |
@@ -55,7 +55,7 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 | `MB_SCORE` | MusicBrainz's score for that recording (0-100) |
 | `SIG` | A fingerprint of the song's files (names, sizes, dates), used to notice changes |
 | `STATUS` | `OK`, or the problems found (a voice that doesn't end in HLT, a picture that can't be read, parts after a gap) |
-| `IDX` | The row's format version (now `2`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
+| `IDX` | The row's format version (now `3`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
 
 All tags are plain ASCII, 64 bytes at most, in the set the `.SAX` spec allows (space, A-Z, a-z, 0-9 and
 punctuation except `\ ^ _ ` { | } ~`). Accented letters are turned into plain ones.

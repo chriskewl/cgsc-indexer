@@ -188,6 +188,11 @@ func titleCase(s string) string {
 		if i > 0 && i < len(words)-1 && smallWords[core] {
 			continue
 		}
+		// short names without vowels are initials: CPR, DC, MTV
+		if l := len(core); l >= 2 && l <= 4 && !strings.ContainsAny(core, "aeiouy") && strings.Trim(core, "abcdefghijklmnopqrstuvwxyz") == "" {
+			words[i] = strings.ToUpper(w)
+			continue
+		}
 		// capitalize the first letter
 		rs := []rune(w)
 		for j, r := range rs {

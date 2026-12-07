@@ -34,6 +34,9 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
 - Lengths: `songTiming` (mixer.go) steps the engines silently: LN = all voices halted, ME = start of the final
   stretch where every voice is halted or past its last note; endless after 1 hour (7 songs in CGSC 1.47; 36 real
   songs run 15-54 minutes).
+- Credits (`songCredits`, `wdsCredits` in catalog.go): "WORDS (AND MUSIC) BY" / "MUSIC BY" name the original
+  songwriters (LY, CO); "SID & EXT WDS BY", ".WDS FILE ADDED BY", "EXTENDED WORDS BY" (and "WDS BY" inside a .WDS)
+  name the .WDS maker (SY). SY: title card, else .WDS, else arranger (Chris's rule). In a .WDS, $00 ends a line.
 - Pictures: `decodePicture` (pic.go) by load address ($6000 Koala, $5C00 Doodle), trims padding, unpacks GG/JJ
   ($FE value count). Pairing rules in `listSongs`.
 - MusicBrainz: at most one request a second, User-Agent `cgsc-indexer/<version> ( https://chriskewl.com )`,

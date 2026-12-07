@@ -27,6 +27,10 @@ First release.
 - All the pictures from the CGSC pictures add-on, copied into the song folders: Koala and Doodle `.pic` (padded
   ones too), packed `.pgg` and `.pjj`, `_alt` extras, near-miss names, one picture shared by a song's _A/_B parts.
   New `PIC_ALT` column; pick the album art in the review screen.
+- Synced by (who made the .WDS) filled in for songs with lyrics: from the title card or the .WDS when they name
+  someone, else the arranger. Lyricist and Composer read from the song's text ("WORDS AND MUSIC BY…").
+  Short names without vowels stay in capitals (CPR, DC).
+- Refresh button for the folder list; it also looks again when you come back to the window.
 - Rows written by an older version are refreshed on the next scan, keeping matches and tags. Hand-set tags are
   always kept, and each `index.csv` is backed up before it changes.
 - Its own window (Edge app mode); closing it closes the program. Tray icon with Open, the address in use, and

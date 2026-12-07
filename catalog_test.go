@@ -175,3 +175,22 @@ func TestRenderEndsAndIsNotSilent(t *testing.T) {
 		t.Fatalf("silent: peak %d", peak)
 	}
 }
+
+func TestSongCredits(t *testing.T) {
+	cases := []struct {
+		lines          []string
+		ly, co, sy     string
+	}{
+		{[]string{"LONELY SKY", "WORDS & MUSIC BY CHRIS DE BURGH.", "SID VERSION BY CHUCK KNIGHTS"}, "Chris De Burgh", "Chris De Burgh", ""},
+		{[]string{"JINGLE BELL ROCK", "WORDS BY JOE BEALE", "MUSIC BY JIM BOOTHE"}, "Joe Beale", "Jim Boothe", ""},
+		{[]string{"EARTH ANGEL", "WORDS AND MUSIC BY", "DOOTSI WILLIAMS, GAYNELL HODGE"}, "Dootsi Williams, Gaynell Hodge", "Dootsi Williams, Gaynell Hodge", ""},
+		{[]string{"WHY", "ANNIE LENNOX", "SID/EXT WDS BY DC STARR", "AUGUST 1992"}, "", "", "DC Starr"},
+		{[]string{"X", "WORDS AND MUSIC BY: M HAWKER AND"}, "M Hawker", "M Hawker", ""},
+	}
+	for _, c := range cases {
+		ly, co, sy := songCredits(c.lines, "DC Starr")
+		if ly != c.ly || co != c.co || sy != c.sy {
+			t.Errorf("%v: got %q / %q / %q", c.lines, ly, co, sy)
+		}
+	}
+}

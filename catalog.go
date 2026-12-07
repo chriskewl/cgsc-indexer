@@ -27,7 +27,7 @@ var Columns = []string{
 // RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
 // columns, lengths...). A row with an older IDX is rebuilt on the next scan,
 // keeping its matches and typed tags, even if the song's files are unchanged.
-const RowVersion = "2"
+const RowVersion = "3"
 
 var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
@@ -264,6 +264,139 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	}
 	g.artist = titleCase(cleanArtist(strings.Trim(g.artist, " .,:-"), arranger))
 	return g
+}
+
+// ---------------------------------------------------------------- credits
+
+var (
+	// who made the .WDS lyrics file: "SID & WDS BY", ".WDS FILE ADDED BY",
+	// "EXTENDED WDS BY", "WORDS ADDED BY", "LYRICS SYNCED BY"...
+	reWdsMaker = regexp.MustCompile(`(?i)(\.WDS|\b(E?X|EXT|EXTENDED|XTENDED)\.? (WDS|WORDS)|\bSID ?(&|AND|/) ?(EXT\.? |EXTENDED )?(WDS|WORDS)|\bMUS ?& ?\.?WDS|\bWDS FILE|\bWORDS ADDED|\bWORDS & TEXT ARR|\b(LYRICS|WORDS|WDS) (ADDED|SYNCED|SYNCHED|TIMED|ENTERED|TYPED))[^A-Z]*(.*?)\bBY\b[\s:]*(.*)$`)
+	// inside a .WDS, "WDS BY" names whoever made the file
+	reWdsBy = regexp.MustCompile(`(?i)^\W*(.*\b)?WDS BY\b[\s:]*(.*)$`)
+	// the original song's writers
+	reWordsMusic = regexp.MustCompile(`(?i)^\W*(WORDS|WDS|LYRICS?|SONG) ?(AND|&|/) ?(MUSIC|MUS|WORDS)( ARR\.?)? BY\b[\s:]*(.*)$|^\W*MUSIC ?(AND|&|/) ?(WORDS|WDS|LYRICS) BY\b[\s:]*(.*)$`)
+	reWordsBy    = regexp.MustCompile(`(?i)^\W*(ENG(LISH|\.)? )?(WORDS|WDS|LYRICS?) BY\b[\s:]*(.*?)(,? MUSIC BY\b[\s:]*(.*))?$`)
+	reMusicBy    = regexp.MustCompile(`(?i)^\W*MUSIC BY\b[\s:]*(.*)$`)
+)
+
+// songCredits reads who wrote the original song (lyricist, composer) and who
+// made the .WDS (syncedBy) from the song's text. A credit whose name is on the
+// next line ("WORDS AND MUSIC BY" / "GRAHAM NASH") is followed there.
+func songCredits(lines []string, arranger string) (lyricist, composer, syncedBy string) {
+	name := func(i int, s string) string {
+		s = strings.Trim(strings.TrimSpace(reDate.ReplaceAllString(s, "")), " .,:;-<>\"'")
+		if s == "" && i+1 < len(lines) && !reCredit.MatchString(lines[i+1]) && !reDate.MatchString(lines[i+1]) {
+			s = strings.Trim(strings.TrimSpace(lines[i+1]), " .,:;-<>\"'")
+		}
+		// a name cut off by the end of the line: drop the dangling "and" / "&"
+		for _, tail := range []string{" AND", " &", ","} {
+			if strings.HasSuffix(strings.ToUpper(s), tail) {
+				s = strings.TrimSpace(s[:len(s)-len(tail)])
+			}
+		}
+		if s == "" || strings.Contains(strings.ToUpper(" "+s+" "), " BY ") || len(norm(s)) < 3 {
+			return ""
+		}
+		// garbage left by graphics: mostly one- and two-letter bits, or "a.k.a"
+		words := strings.Fields(s)
+		short := 0
+		for _, w := range words {
+			if len(norm(w)) <= 2 {
+				short++
+			}
+		}
+		if short*2 > len(words) || strings.EqualFold(strings.Trim(s, "."), "a.k.a") {
+			return ""
+		}
+		// the arranger's own name (or what graphics left of it, or a team
+		// spelling like DCSTARNCPR) comes back as the arranger is written
+		if an, ns := norm(arranger), norm(s); an != "" &&
+			(ns == an || strings.HasPrefix(an, ns) || strings.HasPrefix(ns, an) ||
+				(len(ns) >= 4 && strings.HasSuffix(an, ns)) || similar(ns, an) >= 0.75) {
+			return arranger
+		}
+		if strings.ToLower(s) == s {
+			s = strings.ToUpper(s) // lower case on the C64 screen: title-case it too
+		}
+		return titleCase(s)
+	}
+	for i, l := range lines {
+		if m := reWdsMaker.FindStringSubmatch(l); m != nil && syncedBy == "" {
+			syncedBy = name(i, m[len(m)-1])
+			continue
+		}
+		if m := reWordsMusic.FindStringSubmatch(l); m != nil {
+			n := m[5]
+			if n == "" {
+				n = m[8]
+			}
+			if who := name(i, n); who != "" {
+				if lyricist == "" {
+					lyricist = who
+				}
+				if composer == "" {
+					composer = who
+				}
+			}
+			continue
+		}
+		if m := reWordsBy.FindStringSubmatch(l); m != nil {
+			if who := name(i, m[4]); who != "" && lyricist == "" {
+				lyricist = who
+			}
+			if m[6] != "" && composer == "" {
+				composer = name(i, m[6])
+			}
+			continue
+		}
+		if m := reMusicBy.FindStringSubmatch(l); m != nil && composer == "" {
+			composer = name(i, m[1])
+		}
+	}
+	return lyricist, composer, syncedBy
+}
+
+// wdsCredits reads the credits a .WDS lyrics file carries: who made it
+// ("EXTENDED WORDS BY CPR", "WDS BY JON RAFALAK") and, sometimes, the original
+// lyricist ("LYRICS BY RUTH WRIGHT").
+func wdsCredits(wds []byte, arranger string) (lyricist, syncedBy string) {
+	// in a .WDS, $00 ends a line like $0D does (it doesn't end the text, as
+	// in a .MUS title card)
+	text := make([]byte, len(wds))
+	for i, b := range wds {
+		if b == 0x00 {
+			b = 0x0D
+		}
+		text[i] = b
+	}
+	lines := petsciiLines(text)
+	ly, _, sy := songCredits(lines, arranger)
+	if sy == "" {
+		for i, l := range lines {
+			if m := reWdsBy.FindStringSubmatch(l); m != nil {
+				if strings.Contains(strings.ToUpper(m[1]), "MUS") {
+					continue // "WDS & MUS BY": the songwriter
+				}
+				_, _, sy = songCredits([]string{"SID & WDS BY " + m[2], next(lines, i)}, arranger)
+				if sy != "" {
+					break
+				}
+			}
+		}
+	}
+	// "WORDS BY CPR" in the arranger's own lyrics file is the file's maker
+	if sy == "" && ly != "" && norm(ly) != "" && strings.Contains(norm(arranger), norm(ly)) {
+		sy, ly = ly, ""
+	}
+	return ly, sy
+}
+
+func next(lines []string, i int) string {
+	if i+1 < len(lines) {
+		return lines[i+1]
+	}
+	return ""
 }
 
 // ---------------------------------------------------------------- folders
@@ -506,9 +639,30 @@ func buildRowMus(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 	r["Q_ARTIST"] = cleanTag(g.artist)
 	r["TI"] = r["Q_TITLE"]
 	r["AN"] = arrangerFor(rel)
+	ly, co, sy := songCredits(mi.lines, r["AN"])
+	r["LY"], r["CO"] = cleanTag(ly), cleanTag(co)
+	if lyrics {
+		// whoever made the .WDS: named on the title card, else in the .WDS
+		// itself, else the arranger, who usually did it
+		if wds, err := os.ReadFile(filepath.Join(dir, sf.files[".wds"])); err == nil {
+			wly, wsy := wdsCredits(wds, r["AN"])
+			if sy == "" {
+				sy = wsy
+			}
+			if r["LY"] == "" {
+				r["LY"] = cleanTag(wly)
+			}
+		}
+		if sy == "" {
+			sy = r["AN"]
+		}
+		r["SY"] = cleanTag(sy)
+	}
 	if g.original {
 		r["MATCH"] = MatchOriginal
-		r["CO"] = r["AN"]
+		if r["CO"] == "" {
+			r["CO"] = r["AN"]
+		}
 	} else {
 		r["MATCH"] = MatchPending
 	}
@@ -641,6 +795,13 @@ func buildRowSax(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 	}
 	if r["AN"] == "" {
 		r["AN"] = arrangerFor(rel)
+	}
+	if r["SY"] == "" && r["LYRICS"] == "Y" {
+		if _, _, sy := songCredits(lines, r["AN"]); sy != "" {
+			r["SY"] = cleanTag(sy)
+		} else {
+			r["SY"] = r["AN"]
+		}
 	}
 	if r["AR"] != "" || r["AL"] != "" {
 		r["MATCH"] = MatchManual // the .SAX already carries tags
@@ -847,4 +1008,32 @@ func setPictures(r Row, dir string, pics []picFile, chosen string) []string {
 	r["PI"] = strconv.Itoa(kinds[main])
 	r["PIC_ALT"] = strings.Join(alts, ";")
 	return problems
+}
+
+// similar is 1 - edit distance / longer length: 1 for the same text.
+func similar(a, b string) float64 {
+	if a == b {
+		return 1
+	}
+	la, lb := len(a), len(b)
+	if la == 0 || lb == 0 {
+		return 0
+	}
+	prev := make([]int, lb+1)
+	cur := make([]int, lb+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= la; i++ {
+		cur[0] = i
+		for j := 1; j <= lb; j++ {
+			c := 1
+			if a[i-1] == b[j-1] {
+				c = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+c)
+		}
+		prev, cur = cur, prev
+	}
+	return 1 - float64(prev[lb])/float64(max(la, lb))
 }
