@@ -1,0 +1,6 @@
+# build output
+/dist/
+*.exe
+*.zip
+/cgsc-indexer
+*.tmp

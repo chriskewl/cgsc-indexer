@@ -1,0 +1,769 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const Version = "1.0R1"
+
+//go:embed ui.html
+var uiHTML []byte
+
+type Settings struct {
+	Archive string `json:"archive"`
+}
+
+type Job struct {
+	Running bool     `json:"running"`
+	Label   string   `json:"label"`
+	Done    int      `json:"done"`
+	Total   int      `json:"total"`
+	Message string   `json:"message"`
+	Log     []string `json:"log"`
+	cancel  context.CancelFunc
+}
+
+type App struct {
+	mu       sync.Mutex // guards settings and job
+	dataMu   sync.Mutex // guards INDEX.CSV reads and writes
+	settings Settings
+	cfgDir   string
+	job      Job
+	mb       *MB
+	lastPing time.Time
+	quitting bool
+	closedAt time.Time
+	windows  int
+	everOpen bool
+	wavMu    sync.Mutex
+	wavCache []wavEntry
+}
+
+func (a *App) root() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.settings.Archive
+}
+
+func (a *App) saveSettings() {
+	d, _ := json.MarshalIndent(a.settings, "", "  ")
+	os.MkdirAll(a.cfgDir, 0755)
+	os.WriteFile(filepath.Join(a.cfgDir, "settings.json"), d, 0644)
+}
+
+func (a *App) logf(format string, args ...any) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := fmt.Sprintf(format, args...)
+	a.job.Log = append(a.job.Log, s)
+	if len(a.job.Log) > 400 {
+		a.job.Log = a.job.Log[len(a.job.Log)-400:]
+	}
+	a.job.Message = s
+}
+
+func (a *App) progress(done, total int) {
+	a.mu.Lock()
+	a.job.Done, a.job.Total = done, total
+	a.mu.Unlock()
+}
+
+// startJob runs fn in the background; only one job runs at a time.
+func (a *App) startJob(label string, fn func(ctx context.Context)) error {
+	a.mu.Lock()
+	if a.job.Running {
+		a.mu.Unlock()
+		return fmt.Errorf("%s is still running", a.job.Label)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.job = Job{Running: true, Label: label, cancel: cancel}
+	a.mu.Unlock()
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				a.logf("Stopped with an error: %v", r)
+			}
+			a.mb.save()
+			a.mu.Lock()
+			a.job.Running = false
+			a.mu.Unlock()
+		}()
+		fn(ctx)
+	}()
+	return nil
+}
+
+// ---------------------------------------------------------------- jobs
+
+func (a *App) scanJob(folders []string, force bool) func(ctx context.Context) {
+	return func(ctx context.Context) {
+		root := a.root()
+		var lengths *SongLengths
+		if p := findSongLengths(root); p != "" {
+			lengths = loadSongLengths(p)
+			a.logf("Song lengths from %s", filepath.Base(p))
+		}
+		var tot ScanResult
+		for i, f := range folders {
+			if ctx.Err() != nil {
+				a.logf("Stopped.")
+				break
+			}
+			a.progress(i, len(folders))
+			a.dataMu.Lock()
+			res, err := scanFolder(root, f, lengths, force)
+			a.dataMu.Unlock()
+			if err != nil {
+				a.logf("%s: %v", f, err)
+				continue
+			}
+			tot.Added += res.Added
+			tot.Updated += res.Updated
+			tot.Unchanged += res.Unchanged
+			tot.Removed += res.Removed
+			a.logf("%s: %d new, %d updated, %d unchanged, %d removed", f, res.Added, res.Updated, res.Unchanged, res.Removed)
+		}
+		a.progress(len(folders), len(folders))
+		a.dataMu.Lock()
+		writeFolders(root)
+		a.dataMu.Unlock()
+		a.logf("Scan finished: %d new, %d updated, %d unchanged, %d removed.", tot.Added, tot.Updated, tot.Unchanged, tot.Removed)
+	}
+}
+
+type todo struct {
+	folder, file, source string
+}
+
+func (a *App) matchJob(folders []string, redo bool) func(ctx context.Context) {
+	return func(ctx context.Context) {
+		root := a.root()
+		var list []todo
+		a.dataMu.Lock()
+		for _, f := range folders {
+			rows, err := readCSV(filepath.Join(root, filepath.FromSlash(f), IndexName))
+			if err != nil {
+				a.logf("%s has not been scanned yet; skipped.", f)
+				continue
+			}
+			for _, r := range rows {
+				m := r["MATCH"]
+				if m == "" || m == MatchPending || (redo && (m == MatchReview || m == MatchNone)) {
+					list = append(list, todo{f, r["FILE"], r["SOURCE"]})
+				}
+			}
+		}
+		a.dataMu.Unlock()
+		a.logf("Looking up %d songs on MusicBrainz (about one a second).", len(list))
+		counts := map[string]int{}
+		fails := 0
+		for i, t := range list {
+			if ctx.Err() != nil {
+				a.logf("Stopped. The songs not reached yet stay pending.")
+				break
+			}
+			a.progress(i, len(list))
+			a.dataMu.Lock()
+			rows, _ := readCSV(filepath.Join(root, filepath.FromSlash(t.folder), IndexName))
+			var row Row
+			for _, r := range rows {
+				if r["FILE"] == t.file && r["SOURCE"] == t.source {
+					row = r
+				}
+			}
+			a.dataMu.Unlock()
+			if row == nil {
+				continue
+			}
+			work := Row{}
+			for k, v := range row {
+				work[k] = v
+			}
+			if err := a.mb.MatchRow(work); err != nil {
+				fails++
+				a.logf("%s: %v", t.file, err)
+				if fails >= 3 {
+					a.logf("Stopped: MusicBrainz could not be reached. Check the internet connection and try again.")
+					break
+				}
+				continue
+			}
+			fails = 0
+			counts[work["MATCH"]]++
+			a.dataMu.Lock()
+			updateRow(root, t.folder, t.file, t.source, func(r Row) {
+				for k, v := range work {
+					r[k] = v
+				}
+			})
+			a.dataMu.Unlock()
+			a.mu.Lock()
+			a.job.Message = fmt.Sprintf("%s: %s", t.file, work["MATCH"])
+			a.mu.Unlock()
+		}
+		a.progress(len(list), len(list))
+		a.dataMu.Lock()
+		writeFolders(root)
+		a.dataMu.Unlock()
+		a.logf("Lookups finished: %d matched, %d to review, %d not found.", counts[MatchAuto], counts[MatchReview], counts[MatchNone])
+	}
+}
+
+// ---------------------------------------------------------------- HTTP
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(v)
+}
+
+func httpErr(w http.ResponseWriter, err error, code int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func readBody(r *http.Request, v any) error {
+	return json.NewDecoder(r.Body).Decode(v)
+}
+
+// safeRel keeps a folder inside the archive.
+func safeRel(rel string) (string, error) {
+	rel = filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))
+	if rel == "" {
+		rel = "."
+	}
+	if strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("folder outside the archive")
+	}
+	return rel, nil
+}
+
+func (a *App) routes() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(uiHTML)
+	})
+	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		a.lastPing = time.Now()
+		j := a.job
+		s := a.settings
+		a.mu.Unlock()
+		a.mu.Lock()
+		q := a.quitting
+		a.mu.Unlock()
+		writeJSON(w, map[string]any{"archive": s.Archive, "version": Version, "job": j, "quitting": q})
+	})
+	mux.HandleFunc("/api/quit", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+		go func() {
+			a.shutdown()
+			time.Sleep(2500 * time.Millisecond) // let the window see it
+			os.Exit(0)
+		}()
+	})
+	// each open window holds this connection; it drops the moment the window closes
+	mux.HandleFunc("/api/alive", func(w http.ResponseWriter, r *http.Request) {
+		fl, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "streaming not supported", 500)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-store")
+		a.mu.Lock()
+		a.windows++
+		a.everOpen = true
+		a.mu.Unlock()
+		defer func() {
+			a.mu.Lock()
+			a.windows--
+			if a.windows == 0 {
+				a.closedAt = time.Now()
+			}
+			a.mu.Unlock()
+		}()
+		fmt.Fprint(w, ": hello\n\n")
+		fl.Flush()
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-t.C:
+				fmt.Fprint(w, ": still here\n\n")
+				fl.Flush()
+			}
+		}
+	})
+	mux.HandleFunc("/api/closed", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		if a.windows <= 1 {
+			a.closedAt = time.Now()
+		}
+		a.mu.Unlock()
+		w.WriteHeader(204)
+	})
+	mux.HandleFunc("/api/archive", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Path string }
+		if err := readBody(r, &b); err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		st, err := os.Stat(b.Path)
+		if err != nil || !st.IsDir() {
+			httpErr(w, fmt.Errorf("that folder does not exist"), 400)
+			return
+		}
+		a.mu.Lock()
+		a.settings.Archive = filepath.Clean(b.Path)
+		a.saveSettings()
+		a.mu.Unlock()
+		writeJSON(w, map[string]string{"archive": b.Path})
+	})
+	mux.HandleFunc("/api/browse", func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Query().Get("path")
+		if p == "" {
+			writeJSON(w, map[string]any{"path": "", "parent": "", "dirs": roots()})
+			return
+		}
+		ents, err := os.ReadDir(p)
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		var dirs []string
+		for _, e := range ents {
+			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !strings.HasPrefix(e.Name(), "$") {
+				dirs = append(dirs, filepath.Join(p, e.Name()))
+			}
+		}
+		sort.Slice(dirs, func(i, j int) bool { return strings.ToLower(dirs[i]) < strings.ToLower(dirs[j]) })
+		parent := filepath.Dir(p)
+		if parent == p {
+			parent = ""
+		}
+		writeJSON(w, map[string]any{"path": p, "parent": parent, "dirs": dirs})
+	})
+	mux.HandleFunc("/api/folders", func(w http.ResponseWriter, r *http.Request) {
+		root := a.root()
+		if root == "" {
+			writeJSON(w, []FolderStatus{})
+			return
+		}
+		a.dataMu.Lock()
+		defer a.dataMu.Unlock()
+		var out []FolderStatus
+		for _, f := range songFolders(root) {
+			out = append(out, folderStatus(root, f))
+		}
+		if out == nil {
+			out = []FolderStatus{}
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("/api/scan", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Folders []string
+			Force   bool
+		}
+		if err := readBody(r, &b); err != nil || len(b.Folders) == 0 {
+			httpErr(w, fmt.Errorf("no folders chosen"), 400)
+			return
+		}
+		for i, f := range b.Folders {
+			s, err := safeRel(f)
+			if err != nil {
+				httpErr(w, err, 400)
+				return
+			}
+			b.Folders[i] = s
+		}
+		if err := a.startJob("Scan", a.scanJob(b.Folders, b.Force)); err != nil {
+			httpErr(w, err, 409)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/api/match", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Folders []string
+			Redo    bool
+		}
+		if err := readBody(r, &b); err != nil || len(b.Folders) == 0 {
+			httpErr(w, fmt.Errorf("no folders chosen"), 400)
+			return
+		}
+		for i, f := range b.Folders {
+			s, err := safeRel(f)
+			if err != nil {
+				httpErr(w, err, 400)
+				return
+			}
+			b.Folders[i] = s
+		}
+		if err := a.startJob("MusicBrainz lookup", a.matchJob(b.Folders, b.Redo)); err != nil {
+			httpErr(w, err, 409)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/api/cancel", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		if a.job.Running && a.job.cancel != nil {
+			a.job.cancel()
+		}
+		a.mu.Unlock()
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/api/songs", func(w http.ResponseWriter, r *http.Request) {
+		root := a.root()
+		var out []Row
+		a.dataMu.Lock()
+		defer a.dataMu.Unlock()
+		for _, f := range strings.Split(r.URL.Query().Get("folders"), "\n") {
+			if f == "" {
+				continue
+			}
+			rel, err := safeRel(f)
+			if err != nil {
+				continue
+			}
+			rows, _ := readCSV(filepath.Join(root, filepath.FromSlash(rel), IndexName))
+			for _, row := range rows {
+				row["FOLDER"] = rel
+				out = append(out, row)
+			}
+		}
+		if out == nil {
+			out = []Row{}
+		}
+		writeJSON(w, out)
+	})
+	mux.HandleFunc("/api/candidates", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		c, err := a.mb.Candidates(q.Get("title"), q.Get("artist"))
+		a.mb.save()
+		if err != nil {
+			httpErr(w, err, 502)
+			return
+		}
+		if c == nil {
+			c = []Candidate{}
+		}
+		writeJSON(w, c)
+	})
+	mux.HandleFunc("/api/apply", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Folder, File, Source, ID, Title, Artist string }
+		if err := readBody(r, &b); err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		rel, err := safeRel(b.Folder)
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		d, err := a.mb.Details(b.ID, nil)
+		a.mb.save()
+		if err != nil {
+			httpErr(w, err, 502)
+			return
+		}
+		a.dataMu.Lock()
+		defer a.dataMu.Unlock()
+		row, err := updateRow(a.root(), rel, b.File, b.Source, func(r Row) {
+			applyDetails(r, d)
+			r["MATCH"] = MatchManual
+			r["MB_ID"] = b.ID
+			if b.Title != "" {
+				r["Q_TITLE"] = cleanTag(b.Title)
+			}
+			r["Q_ARTIST"] = cleanTag(b.Artist)
+		})
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		writeFolders(a.root())
+		writeJSON(w, row)
+	})
+	mux.HandleFunc("/api/save", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Folder, File, Source, Match string
+			Tags                        map[string]string
+		}
+		if err := readBody(r, &b); err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		rel, err := safeRel(b.Folder)
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		a.dataMu.Lock()
+		defer a.dataMu.Unlock()
+		row, err := updateRow(a.root(), rel, b.File, b.Source, func(r Row) {
+			for _, t := range append(TagTypes, "Q_TITLE", "Q_ARTIST") {
+				if v, ok := b.Tags[t]; ok {
+					r[t] = cleanTag(v)
+				}
+			}
+			switch b.Match {
+			case MatchManual, MatchOriginal, MatchNone, MatchPending, MatchReview:
+				r["MATCH"] = b.Match
+			}
+			if b.Match == MatchPending {
+				r["MB_ID"], r["MB_SCORE"] = "", ""
+			}
+		})
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		writeFolders(a.root())
+		writeJSON(w, row)
+	})
+	mux.HandleFunc("/api/play", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		rel, err := safeRel(q.Get("folder"))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		model6581 := q.Get("sid") == "6581"
+		wav, err := a.rendered(rel, q.Get("file"), q.Get("source"), model6581)
+		if err != nil {
+			httpErr(w, err, 404)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/wav")
+		w.Header().Set("Cache-Control", "no-store")
+		http.ServeContent(w, r, "song.wav", time.Time{}, bytes.NewReader(wav))
+	})
+	mux.HandleFunc("/api/pic", func(w http.ResponseWriter, r *http.Request) {
+		rel, err := safeRel(r.URL.Query().Get("folder"))
+		file := filepath.Base(r.URL.Query().Get("file"))
+		if err != nil || !strings.EqualFold(filepath.Ext(file), ".pic") {
+			http.NotFound(w, r)
+			return
+		}
+		d, err := os.ReadFile(filepath.Join(a.root(), filepath.FromSlash(rel), file))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		png, err := renderPic(d)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Write(png)
+	})
+	return mux
+}
+
+// shutdown stops any job, saves the MusicBrainz answers and tells open
+// windows that the program has closed.
+func (a *App) shutdown() {
+	a.mu.Lock()
+	if a.job.cancel != nil {
+		a.job.cancel()
+	}
+	a.quitting = true
+	a.mu.Unlock()
+	a.mb.save()
+	os.Remove(filepath.Join(a.cfgDir, "running.txt"))
+}
+
+// rendered plays a song into a WAV, keeping the last few for seeking and replay.
+func (a *App) rendered(rel, file, source string, model6581 bool) ([]byte, error) {
+	dir := filepath.Join(a.root(), filepath.FromSlash(rel))
+	songs, err := listSongs(dir)
+	if err != nil {
+		return nil, err
+	}
+	sf := songs[strings.ToLower(file)]
+	if sf == nil {
+		return nil, fmt.Errorf("song not found")
+	}
+	kind := "mus"
+	if source == "SAX" {
+		kind = "sax"
+	}
+	key := fmt.Sprintf("%s|%s|%s|%v|%s", rel, file, source, model6581, sf.signature(kind))
+	a.wavMu.Lock()
+	defer a.wavMu.Unlock()
+	for _, c := range a.wavCache {
+		if c.key == key {
+			return c.wav, nil
+		}
+	}
+	parts, mx, me, err := songParts(dir, sf, source)
+	if err != nil {
+		return nil, err
+	}
+	if len(parts) == 0 {
+		return nil, fmt.Errorf("no music in this song")
+	}
+	wav := renderSong(parts, mx, model6581, me)
+	a.wavCache = append(a.wavCache, wavEntry{key, wav})
+	if len(a.wavCache) > 3 {
+		a.wavCache = a.wavCache[1:]
+	}
+	return wav, nil
+}
+
+type wavEntry struct {
+	key string
+	wav []byte
+}
+
+// roots lists the drives on Windows, or / elsewhere.
+func roots() []string {
+	if runtime.GOOS != "windows" {
+		h, _ := os.UserHomeDir()
+		return []string{"/", h}
+	}
+	var out []string
+	for c := 'C'; c <= 'Z'; c++ {
+		p := string(c) + `:\`
+		if _, err := os.Stat(p); err == nil {
+			out = append(out, p)
+		}
+	}
+	if h, err := os.UserHomeDir(); err == nil {
+		out = append(out, h)
+	}
+	return out
+}
+
+// openWindow shows the app in its own window: Microsoft Edge in app mode
+// (no tabs or address bar), else a tab in the default browser.
+func openWindow(url, cfgDir string) {
+	switch runtime.GOOS {
+	case "windows":
+		var cands []string
+		for _, env := range []string{"ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"} {
+			if d := os.Getenv(env); d != "" {
+				cands = append(cands, filepath.Join(d, "Microsoft", "Edge", "Application", "msedge.exe"))
+			}
+		}
+		for _, c := range cands {
+			if _, err := os.Stat(c); err == nil {
+				prof := filepath.Join(cfgDir, "window")
+				if exec.Command(c, "--app="+url, "--window-size=1360,880", "--user-data-dir="+prof, "--no-first-run").Start() == nil {
+					return
+				}
+			}
+		}
+		exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	case "darwin":
+		exec.Command("open", url).Start()
+	default:
+		fmt.Println("cgsc-indexer is running at", url)
+	}
+}
+
+func main() {
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		cfg = "."
+	}
+	cfgDir := filepath.Join(cfg, "cgsc-indexer")
+	os.MkdirAll(cfgDir, 0755)
+	if lf, err := os.OpenFile(filepath.Join(cfgDir, "cgsc-indexer.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644); err == nil {
+		log.SetOutput(lf)
+	}
+	a := &App{cfgDir: cfgDir, mb: newMB(filepath.Join(cfgDir, "musicbrainz-cache.json"))}
+	if d, err := os.ReadFile(filepath.Join(cfgDir, "settings.json")); err == nil {
+		json.Unmarshal(d, &a.settings)
+	}
+	if len(os.Args) > 1 {
+		if st, err := os.Stat(os.Args[1]); err == nil && st.IsDir() {
+			a.settings.Archive = filepath.Clean(os.Args[1])
+		}
+	}
+	port := "26464"
+	if p := os.Getenv("CGSCIDX_PORT"); p != "" {
+		port = p
+	}
+	lockPath := filepath.Join(cfgDir, "running.txt")
+	if old, err := os.ReadFile(lockPath); err == nil {
+		oldURL := strings.TrimSpace(string(old))
+		if strings.HasPrefix(oldURL, "http://127.0.0.1:") {
+			c := &http.Client{Timeout: 2 * time.Second}
+			if resp, err := c.Post(oldURL+"api/quit", "application/json", strings.NewReader("{}")); err == nil {
+				resp.Body.Close()
+				time.Sleep(1500 * time.Millisecond)
+			}
+		}
+	}
+	// the old copy needs a moment to let go of the port
+	var ln net.Listener
+	for try := 0; try < 10; try++ {
+		if ln, err = net.Listen("tcp", "127.0.0.1:"+port); err == nil {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if err != nil {
+		ln, err = net.Listen("tcp", "127.0.0.1:0") // port taken: any free one
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	url := "http://" + ln.Addr().String() + "/"
+	os.WriteFile(lockPath, []byte(url), 0644)
+	log.Println("listening on", url)
+	if os.Getenv("CGSCIDX_LOGSTDERR") != "" {
+		log.SetOutput(os.Stderr)
+	}
+	go openWindow(url, cfgDir)
+
+	go func() { log.Fatal(http.Serve(ln, a.routes())) }()
+	// closing the window (X) quits: its live connection drops (and it says so
+	// as it closes). A reload reconnects at once, so allow a few seconds.
+	// With no window at all for 3 minutes, quit too.
+	go func() {
+		start := time.Now()
+		for range time.Tick(time.Second) {
+			a.mu.Lock()
+			wins, ever, closed, last := a.windows, a.everOpen, a.closedAt, a.lastPing
+			a.mu.Unlock()
+			gone := wins == 0 && ever && !closed.IsZero() && time.Since(closed) > 4*time.Second && last.Before(closed.Add(time.Second))
+			never := !ever && time.Since(start) > 3*time.Minute
+			if (gone || never) && os.Getenv("CGSCIDX_STAY") == "" {
+				log.Println("window closed: quitting")
+				a.shutdown()
+				os.Exit(0)
+			}
+		}
+	}()
+	runTray(a, url)
+	a.shutdown()
+}

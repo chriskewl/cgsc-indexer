@@ -1,0 +1,38 @@
+# cgsc-indexer - notes for Claude
+
+A Windows tool by Chris Kewl (chriskewl.com) that catalogs the CGSC (Compute!'s Gazette SID Collection) folder by
+folder into `index.csv` files whose columns match the SIDAmp `.SAX` tags, for SIDAmp's desktop and phone players.
+Part of the SIDAmp family: `sidamp-cbm` (C64, the reference), `sidamp-android`.
+
+Chris tests on Windows; you can't run it there, so say what to check after a change. Use American spelling
+everywhere, on-screen text included. **Any .exe given to Chris is zipped first, never sent bare.**
+
+## Layout
+- Go, stdlib only, plus `fyne.io/systray` (tray icon) kept with its dependencies in `third_party/` (go.mod
+  `replace`s them), so builds need no downloads.
+- `main.go` local web server on 127.0.0.1:26464 (another free port if taken), HTTP API, jobs, startup.
+  `ui.html` (embedded) is the whole window. `tray.go` the tray icon.
+- `catalog.go` reading songs (.MUS text, .SAX sections, pictures), title/artist guessing, CSV, Songlengths.
+  `scan.go` folders, rescans (per-song `SIG` of file names/sizes/dates), `folders.csv`.
+  `petscii.go` PETSCII to text, tag cleaning, title case. `mb.go` MusicBrainz. `pic.go` Koala/Doodle to PNG.
+- `engine.go`, `sidchip.go`, `mixer.go` are a Go port of sidamp-android's `SidplayerEngine.kt`,
+  `MusDisassembler.kt`, `SidChip.kt` and the playback parts of `MultiSidMixer.kt`. Keep them in step with the
+  Android code; when the two disagree with a real C64, the C64 is right.
+
+## Rules
+- File names `index.csv` and `folders.csv`, lower case (players on Android and the C64U match exact names).
+- Tags follow the .SAX spec: ASCII, 64 bytes max, no `\ ^ _ ` { | } ~`. Column meanings: `docs/INDEX-CSV.md`;
+  update it with any column change.
+- Rescans keep rows whose `SIG` is unchanged exactly as they are, and keep matches and hand-typed tags when the
+  music (MUS_MD5) or the search terms are the same.
+- MusicBrainz: at most one request a second, User-Agent `cgsc-indexer/<version> ( https://chriskewl.com )`,
+  answers cached in `%APPDATA%\cgsc-indexer\musicbrainz-cache.json`. Only contacted on Match or a review search.
+- Timing: the player is called 60 times a second (NTSC CIA 17,045 cycles at 1,022,727 Hz, JIF shifts it by 64);
+  LN/ME are player ticks.
+- The window: Edge `--app` with its own profile in `%APPDATA%\cgsc-indexer\window`, else the default browser.
+  Closing the window quits (its `/api/alive` stream drops; a reload reconnects within the 4-second grace).
+
+## Releases
+- `Version` in `main.go` (now `1.0R1`). Tags `v*` run `.github/workflows/build-release.yml`: tests, builds the
+  Windows exe, zips it as `cgsc-indexer-<version>-windows.zip`, and publishes a GitHub release (a pre-release
+  for R/RC tags). Chris asks for "a cut": bump `Version` and CHANGELOG.md, commit, tag, push.

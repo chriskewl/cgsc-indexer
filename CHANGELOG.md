@@ -1,0 +1,19 @@
+# Changelog
+
+## 1.0R1 (2026-12-07) - release candidate
+
+First release.
+
+- Catalogs a Sidplayer collection (the CGSC) folder by folder: an `index.csv` in each folder, with columns that
+  match the SIDAmp `.SAX` tags, and a `folders.csv` at the top. Catalog all folders or only the ones you pick.
+- Reads `.MUS`, `.STR`, `.SA3`-`.SA8`, `.WDS`, `.PIC` (Koala and Doodle) and `.SAX` files.
+- Reads each song's PETSCII description text for its title and artist; box graphics, letter-spaced titles,
+  dates and the arranger's own signatures are left out of the guesses.
+- MusicBrainz lookups (one a second, saved for reuse): artist, album (earliest official album), year, genre,
+  composer and lyricist. Automatic only when title and artist agree with a score of 90 or more.
+- Review screen: the song's text and picture, MusicBrainz search, pick a recording or type the tags, mark
+  originals.
+- Plays songs with SIDAmp's Sidplayer engine (ported from SIDAmp for Android): stereo, 8580 or 6581, seeking.
+- Rescans only new, changed and deleted songs, keeping matches and hand-typed tags.
+- Its own window (Edge app mode); closing it closes the program. Tray icon with Open, the address in use, and
+  Quit. Starting it again closes a copy already running.

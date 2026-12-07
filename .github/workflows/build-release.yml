@@ -1,0 +1,75 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Extract Version
+        run: |
+          VER=$( sed -n 's/^const Version = "\([^"]*\)".*/\1/p' main.go | head -n 1 )
+          echo "APP_VERSION=$VER" >> $GITHUB_ENV
+          echo "Detected version: $VER"
+
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "v${APP_VERSION}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match Version ${APP_VERSION} in main.go"
+            exit 1
+          fi
+
+      - name: Vet and Test
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+          go test ./...
+
+      - name: Build Windows Program
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags "-s -w -H=windowsgui" -o dist/cgsc-indexer.exe .
+
+      # Programs are always handed out zipped, never as a bare .exe.
+      - name: Zip
+        run: |
+          cp README.md LICENSE CHANGELOG.md dist/
+          cd dist && zip -9 "cgsc-indexer-${APP_VERSION}-windows.zip" cgsc-indexer.exe README.md LICENSE CHANGELOG.md
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cgsc-indexer-${{ env.APP_VERSION }}-windows
+          path: dist/cgsc-indexer-${{ env.APP_VERSION }}-windows.zip
+
+      - name: Publish GitHub Release (Pre-release for R/RC tags)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: cgsc-indexer ${{ env.APP_VERSION }}
+          prerelease: ${{ contains(github.ref, 'R') || contains(github.ref, 'rc') || contains(github.ref, 'RC') }}
+          generate_release_notes: true
+          files: dist/cgsc-indexer-${{ env.APP_VERSION }}-windows.zip
