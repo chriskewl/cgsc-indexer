@@ -30,6 +30,9 @@ First release.
 - Synced by (who made the .WDS) filled in for songs with lyrics: from the title card or the .WDS when they name
   someone, else the arranger. Lyricist and Composer read from the song's text ("WORDS AND MUSIC BY…").
   Short names without vowels stay in capitals (CPR, DC).
+- The player looks like SIDAmp for Android's: a round Play/Pause with Previous and Next song (which keep
+  playing), a C64-yellow seek bar with times, volume and mute, a SID 8580/6581 chip that switches in place, and
+  a Mono/Stereo chip. Space plays and pauses.
 - Refresh button for the folder list; it also looks again when you come back to the window.
 - Rows written by an older version are refreshed on the next scan, keeping matches and tags. Hand-set tags are
   always kept, and each `index.csv` is backed up before it changes.

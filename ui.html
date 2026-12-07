@@ -88,8 +88,32 @@
   .alts img { width: 62px; aspect-ratio: 320/200; image-rendering: pixelated; display: block; }
   .facts { color: var(--dim); margin-top: 8px; font-size: 12px; }
   h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); margin: 18px 0 8px; font-weight: 600; }
-  .player { display: flex; gap: 10px; align-items: center; }
-  .player audio { flex: 1; height: 34px; }
+  /* player: after SIDAmp for Android's Modern player */
+  .player { --y: #EDF171; --track: rgba(255,255,255,.2); background: #1B1D33; border-radius: 14px; padding: 14px 18px 10px; }
+  .pchips { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .chip { background: rgba(255,255,255,.12); border: 0; border-radius: 16px; padding: 5px 12px; font-size: 12px; color: #fff; }
+  button.chip:hover { background: rgba(255,255,255,.2); }
+  .chip.ro { color: #B4B6C2; }
+  .pnote { color: #B4B6C2; font-size: 12px; margin-left: auto; }
+  .seek input { width: 100%; margin: 6px 0 0; }
+  .times { display: flex; justify-content: space-between; font-size: 12px; color: #B4B6C2; font-variant-numeric: tabular-nums; }
+  .transport { display: grid; grid-template-columns: 1fr auto auto auto 1fr; align-items: center; gap: 18px; margin-top: 2px; }
+  .ticon { background: none; border: 0; padding: 6px; border-radius: 50%; color: #fff; display: grid; place-items: center; }
+  .ticon:hover { background: rgba(255,255,255,.1); border: 0; }
+  .ticon svg, .tplay svg { fill: currentColor; }
+  .ticon.small { color: #B4B6C2; }
+  .tplay { width: 56px; height: 56px; border-radius: 50%; background: #fff; color: #000; border: 0; display: grid; place-items: center; position: relative; padding: 0; }
+  .tplay:hover { background: #f1f1f1; border: 0; }
+  .tplay .spin { display: none; position: absolute; inset: -4px; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--y); animation: spin 0.9s linear infinite; }
+  .tplay.loading .spin { display: block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .vol { display: flex; align-items: center; gap: 4px; justify-self: end; }
+  .vol input { width: 90px; }
+  .player input[type=range] { -webkit-appearance: none; appearance: none; height: 18px; background: transparent; cursor: pointer; }
+  .player input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--y) var(--p, 0%), var(--track) var(--p, 0%)); }
+  .player input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--y); margin-top: -5px; }
+  .player input[type=range]:disabled { cursor: default; }
+  .player input[type=range]:disabled::-webkit-slider-thumb { background: #6b6d7c; }
   .search { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
   .field { display: flex; flex-direction: column; gap: 4px; }
   .field span { font-size: 12px; font-weight: 600; color: var(--text); }
@@ -206,13 +230,32 @@
       <div><img class="pic" id="dpic" alt="Album art"><div class="facts" id="dpicnote"></div><div class="alts" id="dalts"></div></div>
     </div>
     <h3>Listen</h3>
-    <div class="player">
-      <button class="primary" id="btnPlay" onclick="playSong()">▶ Play</button>
-      <audio id="audio" controls preload="none"></audio>
-      <select id="sid" title="SID chip" onchange="if($('audio').src) playSong()">
-        <option value="8580">8580</option><option value="6581">6581</option>
-      </select>
-      <span class="muted" id="playnote"></span>
+    <div class="player" id="player">
+      <audio id="audio" preload="none"></audio>
+      <div class="pchips">
+        <button class="chip" id="sidchip" onclick="toggleSid()" title="Switch the emulated SID chip">SID 8580</button>
+        <span class="chip ro" id="partschip">Mono · 1 SID</span>
+        <span class="pnote" id="playnote" role="status"></span>
+      </div>
+      <div class="seek">
+        <input type="range" id="seekbar" min="0" max="1000" value="0" step="1" aria-label="Position in the song" disabled>
+        <div class="times"><span id="tpos">0:00</span><span id="tlen">–</span></div>
+      </div>
+      <div class="transport">
+        <span class="tside"></span>
+        <button class="ticon" onclick="songStep(-1)" aria-label="Previous song" title="Previous song">
+          <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
+        <button class="tplay" id="btnPlay" onclick="togglePlay()" aria-label="Play" title="Play (space)">
+          <svg viewBox="0 0 24 24" width="32" height="32" aria-hidden="true"><path id="playicon" d="M8 5v14l11-7z"/></svg>
+          <span class="spin" aria-hidden="true"></span></button>
+        <button class="ticon" onclick="songStep(1)" aria-label="Next song" title="Next song">
+          <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+        <span class="tside vol">
+          <button class="ticon small" id="btnMute" onclick="toggleMute()" aria-label="Mute" title="Mute">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path id="volicon" d=""/></svg></button>
+          <input type="range" id="volbar" min="0" max="100" value="80" aria-label="Volume">
+        </span>
+      </div>
     </div>
     <h3>Find it on MusicBrainz</h3>
     <div class="search">
@@ -301,7 +344,7 @@ async function api(url, body) {
   return j;
 }
 try { checked = new Set(JSON.parse(localStorage.getItem("checked") || "[]")); } catch (e) {}
-try { const m = localStorage.getItem("sid"); if (m) document.getElementById("sid").value = m; } catch (e) {}
+
 function saveChecked() { try { localStorage.setItem("checked", JSON.stringify([...checked])); } catch (e) {} }
 
 let lost = 0;
@@ -415,18 +458,95 @@ function startReview() {
 }
 function step(d) { if (view.length) openSong((cur + d + view.length) % view.length); }
 function closeDrawer() { stopSong(); $("drawer").classList.remove("on"); cur = -1; }
-function stopSong() { const a = $("audio"); a.pause(); a.removeAttribute("src"); a.load(); $("playnote").textContent = ""; }
-function playSong() {
+// ---- player (after SIDAmp for Android's Modern player) ----
+const ICON_PLAY = "M8 5v14l11-7z", ICON_PAUSE = "M6 19h4V5H6v14zm8-14v14h4V5h-4z";
+const ICON_VOL = "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z";
+const ICON_MUTE = "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z";
+let sidModel = "8580", seeking = false;
+try { sidModel = localStorage.getItem("sid") || "8580"; } catch (e) {}
+const mmss = t => (!isFinite(t) || t < 0) ? "–" : Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+function setRange(el, frac) { el.style.setProperty("--p", (Math.max(0, Math.min(1, frac)) * 100) + "%"); }
+
+function playerReset(s) {
+  const a = $("audio");
+  $("sidchip").textContent = "SID " + sidModel;
+  const n = +(s && s.PARTS || 1);
+  $("partschip").textContent = n >= 2 ? "Stereo · " + n + " SIDs" : "Mono · 1 SID";
+  $("tpos").textContent = "0:00";
+  $("tlen").textContent = s && s.LENGTH && s.LENGTH !== "endless" ? s.LENGTH : "–";
+  $("seekbar").value = 0; setRange($("seekbar"), 0); $("seekbar").disabled = true;
+  $("btnPlay").classList.remove("loading");
+  showPlaying(false);
+}
+function showPlaying(on) {
+  $("playicon").setAttribute("d", on ? ICON_PAUSE : ICON_PLAY);
+  $("btnPlay").setAttribute("aria-label", on ? "Pause" : "Play");
+  $("btnPlay").title = (on ? "Pause" : "Play") + " (space)";
+}
+function stopSong() {
+  const a = $("audio"); a.pause(); a.removeAttribute("src"); a.load();
+  $("playnote").textContent = ""; playerReset(view[cur]);
+}
+function songURL(s) {
+  return "/api/play?folder=" + encodeURIComponent(s.FOLDER) + "&file=" + encodeURIComponent(s.FILE) +
+    "&source=" + encodeURIComponent(s.SOURCE) + "&sid=" + sidModel;
+}
+function playSong(at) {
   const s = view[cur]; if (!s) return;
   const a = $("audio");
-  try { localStorage.setItem("sid", $("sid").value); } catch (e) {}
+  $("btnPlay").classList.add("loading");
   $("playnote").textContent = "Getting the song ready…";
-  a.src = "/api/play?folder=" + encodeURIComponent(s.FOLDER) + "&file=" + encodeURIComponent(s.FILE) +
-    "&source=" + encodeURIComponent(s.SOURCE) + "&sid=" + $("sid").value;
-  a.oncanplay = () => { $("playnote").textContent = ""; };
-  a.onerror = () => { $("playnote").textContent = "This song could not be played."; };
+  a.src = songURL(s);
+  a.onloadedmetadata = () => { if (at) a.currentTime = at; };
   a.play().catch(() => {});
 }
+function togglePlay() {
+  const a = $("audio");
+  if (!a.getAttribute("src")) return playSong();
+  if (a.paused) a.play(); else a.pause();
+}
+// previous / next song in the list, playing on if it was playing
+function songStep(d) {
+  const wasPlaying = !$("audio").paused;
+  step(d);
+  if (wasPlaying) playSong();
+}
+function toggleSid() {
+  sidModel = sidModel === "8580" ? "6581" : "8580";
+  try { localStorage.setItem("sid", sidModel); } catch (e) {}
+  $("sidchip").textContent = "SID " + sidModel;
+  const a = $("audio");
+  if (a.getAttribute("src")) { const t = a.currentTime, playing = !a.paused; if (playing) playSong(t); else { a.src = songURL(view[cur]); } }
+}
+function setVolume(v) {
+  const a = $("audio");
+  a.volume = v / 100; a.muted = v == 0;
+  $("volbar").value = v; setRange($("volbar"), v / 100);
+  $("volicon").setAttribute("d", v == 0 ? ICON_MUTE : ICON_VOL);
+  try { localStorage.setItem("vol", v); } catch (e) {}
+}
+let lastVol = 80;
+function toggleMute() { const v = +$("volbar").value; if (v > 0) { lastVol = v; setVolume(0); } else setVolume(lastVol || 80); }
+(() => {
+  const a = $("audio"), sb = $("seekbar");
+  a.addEventListener("playing", () => { $("btnPlay").classList.remove("loading"); $("playnote").textContent = ""; showPlaying(true); });
+  a.addEventListener("pause", () => showPlaying(false));
+  a.addEventListener("ended", () => { showPlaying(false); });
+  a.addEventListener("waiting", () => $("btnPlay").classList.add("loading"));
+  a.addEventListener("error", () => { if (!a.getAttribute("src")) return; $("btnPlay").classList.remove("loading"); $("playnote").textContent = "This song could not be played."; showPlaying(false); });
+  a.addEventListener("durationchange", () => { if (isFinite(a.duration)) { $("tlen").textContent = mmss(a.duration); sb.disabled = false; } });
+  a.addEventListener("timeupdate", () => {
+    if (seeking || !isFinite(a.duration)) return;
+    $("tpos").textContent = mmss(a.currentTime);
+    sb.value = Math.round(1000 * a.currentTime / a.duration); setRange(sb, a.currentTime / a.duration);
+  });
+  sb.addEventListener("input", () => { seeking = true; setRange(sb, sb.value / 1000); if (isFinite(a.duration)) $("tpos").textContent = mmss(sb.value / 1000 * a.duration); });
+  sb.addEventListener("change", () => { if (isFinite(a.duration)) a.currentTime = sb.value / 1000 * a.duration; seeking = false; });
+  $("volbar").addEventListener("input", e => setVolume(+e.target.value));
+  let v = 80; try { const sv = localStorage.getItem("vol"); if (sv !== null) v = +sv; } catch (e) {}
+  setVolume(v);
+  playerReset(null);
+})();
 
 const picURL = (s, f) => "/api/pic?folder=" + encodeURIComponent(s.FOLDER) + "&file=" + encodeURIComponent(f);
 // the album art, large, and the song's other pictures as thumbnails to pick from
@@ -446,7 +566,6 @@ function showPictures(s) {
   });
 }
 function openSong(i) {
-  const keepPlaying = !$("audio").paused && cur !== i;
   stopSong();
   cur = i; const s = view[i];
   $("drawer").classList.add("on");
@@ -462,7 +581,7 @@ function openSong(i) {
   $("tags").innerHTML = TAGS.filter(([k]) => k !== "SY" || s.LYRICS === "Y")
     .map(([k, l]) => `<label for="t_${k}">${l}</label><input type="text" id="t_${k}" maxlength="64" value="${esc(s[k])}">`).join("");
   $("cands").innerHTML = "";
-  if (keepPlaying) playSong();
+  playerReset(s);
   if (s.MATCH === "review" || s.MATCH === "none") searchMB();
 }
 
@@ -589,8 +708,10 @@ addEventListener("pageshow", () => { saidClosed = false; });
   sp.addEventListener("dblclick", () => { main.style.removeProperty("--leftw"); try { localStorage.removeItem("leftw"); } catch (e) {} });
 })();
 document.addEventListener("keydown", e => {
-  if (e.key === " " && cur >= 0 && !e.target.matches("input, select, button")) {
-    e.preventDefault(); const a = $("audio"); if (!a.src) playSong(); else if (a.paused) a.play(); else a.pause();
+  // space plays and pauses, also right after clicking a player button (which keeps focus)
+  if (e.key === " " && cur >= 0 && !e.target.matches("input:not([type=range]), select, textarea") &&
+      (!e.target.matches("button") || e.target.closest(".player"))) {
+    e.preventDefault(); togglePlay();
   }
   if (e.key === "Escape") { closeDrawer(); closeModal("browse"); closeModal("logm"); closeModal("about"); }
   if (e.key === "Enter" && (e.target.id === "qtitle" || e.target.id === "qartist")) searchMB();
