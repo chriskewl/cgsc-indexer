@@ -84,7 +84,11 @@
   h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); margin: 18px 0 8px; font-weight: 600; }
   .player { display: flex; gap: 10px; align-items: center; }
   .player audio { flex: 1; height: 34px; }
-  .search { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
+  .search { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field span { font-size: 12px; font-weight: 600; color: var(--text); }
+  .field em { font-style: normal; font-weight: 400; color: var(--dim); }
+  .field input { width: 100%; }
   .cands td { white-space: normal; }
   .cands tr.best td { background: #1f2a22; }
   .tags { display: grid; grid-template-columns: 110px 1fr 110px 1fr; gap: 6px 10px; align-items: center; }
@@ -196,8 +200,8 @@
     </div>
     <h3>Find it on MusicBrainz</h3>
     <div class="search">
-      <input type="text" id="qtitle" placeholder="Title">
-      <input type="text" id="qartist" placeholder="Artist (optional)">
+      <label class="field"><span>Title</span><input type="text" id="qtitle" placeholder="Song title"></label>
+      <label class="field"><span>Artist <em>(optional)</em></span><input type="text" id="qartist" placeholder="Who recorded it"></label>
       <button class="primary" onclick="searchMB()">Search</button>
     </div>
     <div id="cands" style="margin-top:8px"></div>
