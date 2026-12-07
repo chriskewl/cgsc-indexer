@@ -21,5 +21,13 @@ First release.
 - Named CGSC Indexer, with its own logo (a 5.25" floppy with a catalog label) on the window, taskbar and tray,
   and an About page with the credits and license.
 - The review screen's "Synced by" field shows only for songs with lyrics (.WDS).
+- Song lengths for every song: LN (to the last HLT) and ME (where the last note ends) worked out by playing it
+  silently with SIDAmp's engine; the whole CGSC 1.47 takes about 10 seconds. Songs that loop forever are marked
+  `endless`.
+- All the pictures from the CGSC pictures add-on, copied into the song folders: Koala and Doodle `.pic` (padded
+  ones too), packed `.pgg` and `.pjj`, `_alt` extras, near-miss names, one picture shared by a song's _A/_B parts.
+  New `PIC_ALT` column; pick the album art in the review screen.
+- Rows written by an older version are refreshed on the next scan, keeping matches and tags. Hand-set tags are
+  always kept, and each `index.csv` is backed up before it changes.
 - Its own window (Edge app mode); closing it closes the program. Tray icon with Open, the address in use, and
   Quit. Starting it again closes a copy already running.

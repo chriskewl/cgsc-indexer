@@ -108,9 +108,34 @@ func TestParseMusChecksVoices(t *testing.T) {
 	}
 }
 
-func TestPicType(t *testing.T) {
-	if picType(10003) != 1 || picType(9218) != 2 || picType(9344) != 0 {
-		t.Fatal("picture sizes")
+func TestDecodePicture(t *testing.T) {
+	koala := make([]byte, koalaSize)
+	koala[1] = 0x60
+	doodle := make([]byte, doodleSize)
+	doodle[1] = 0x5C
+	padded := append(append([]byte{}, koala...), 0, 0) // a disk copy's padding
+	// a packed Koala: load address, then 10,001 zero bytes as $FE,0,count runs
+	packed := []byte{0x00, 0x60}
+	for left := 10001; left > 0; left -= 256 {
+		n := min(left, 256)
+		packed = append(packed, 0xFE, 0, byte(n%256))
+	}
+	for _, c := range []struct {
+		name string
+		d    []byte
+		ext  string
+		kind int
+	}{{"koala", koala, ".pic", 1}, {"doodle", doodle, ".pic", 2}, {"padded", padded, ".pic", 1}, {"packed", packed, ".pgg", 1}} {
+		kind, out, err := decodePicture(c.d, c.ext)
+		if err != nil || kind != c.kind {
+			t.Fatalf("%s: kind %d, %v", c.name, kind, err)
+		}
+		if (kind == 1 && len(out) != koalaSize) || (kind == 2 && len(out) != doodleSize) {
+			t.Fatalf("%s: %d bytes", c.name, len(out))
+		}
+	}
+	if _, _, err := decodePicture(make([]byte, 5000), ".pic"); err == nil {
+		t.Fatal("junk accepted")
 	}
 }
 

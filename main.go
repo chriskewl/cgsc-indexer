@@ -646,7 +646,8 @@ func (a *App) routes() *http.ServeMux {
 	mux.HandleFunc("/api/pic", func(w http.ResponseWriter, r *http.Request) {
 		rel, err := safeRel(r.URL.Query().Get("folder"))
 		file := filepath.Base(r.URL.Query().Get("file"))
-		if err != nil || !strings.EqualFold(filepath.Ext(file), ".pic") {
+		ext := strings.ToLower(filepath.Ext(file))
+		if _, isPic := picExts[ext]; err != nil || !isPic {
 			http.NotFound(w, r)
 			return
 		}
@@ -655,13 +656,53 @@ func (a *App) routes() *http.ServeMux {
 			http.NotFound(w, r)
 			return
 		}
-		png, err := renderPic(d)
+		_, pic, err := decodePicture(d, ext)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		png, err := renderPic(pic)
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(png)
+	})
+	// choose which of a song's pictures is its album art
+	mux.HandleFunc("/api/setpic", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Folder, File, Source, Pic string }
+		if err := readBody(r, &b); err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		rel, err := safeRel(b.Folder)
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		dir := filepath.Join(a.root(), filepath.FromSlash(rel))
+		songs, err := listSongs(dir)
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		sf := songs[strings.ToLower(b.File)]
+		if sf == nil {
+			httpErr(w, fmt.Errorf("song not found"), 404)
+			return
+		}
+		a.dataMu.Lock()
+		defer a.dataMu.Unlock()
+		row, err := updateRow(a.root(), rel, b.File, b.Source, func(r Row) {
+			setPictures(r, dir, sf.pics, b.Pic)
+		})
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		writeFolders(a.root())
+		writeJSON(w, row)
 	})
 	return mux
 }
@@ -778,6 +819,7 @@ func main() {
 	if lf, err := os.OpenFile(filepath.Join(cfgDir, "cgsc-indexer.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644); err == nil {
 		log.SetOutput(lf)
 	}
+	backupRoot = filepath.Join(cfgDir, "backups")
 	a := &App{cfgDir: cfgDir, mb: newMB(filepath.Join(cfgDir, "musicbrainz-cache.json"))}
 	if d, err := os.ReadFile(filepath.Join(cfgDir, "settings.json")); err == nil {
 		json.Unmarshal(d, &a.settings)

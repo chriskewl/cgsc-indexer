@@ -19,10 +19,15 @@ const ticksPerSecond = 60
 var Columns = []string{
 	"FILE", "SOURCE", "PARTS", "PART_FILES", "FL", "VIDEO", "LYRICS",
 	"TK", "TI", "AR", "AL", "YR", "RD", "GN", "BP", "CO", "LY", "AN", "SY",
-	"LN", "ME", "LENGTH", "MX", "PI", "PIC", "PU", "WR",
+	"LN", "ME", "LENGTH", "MX", "PI", "PIC", "PIC_ALT", "PU", "WR",
 	"MUS_MD5", "TEXT", "Q_TITLE", "Q_ARTIST", "MATCH", "MB_ID", "MB_SCORE",
-	"SIG", "STATUS",
+	"SIG", "STATUS", "IDX",
 }
+
+// RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
+// columns, lengths...). A row with an older IDX is rebuilt on the next scan,
+// keeping its matches and typed tags, even if the song's files are unchanged.
+const RowVersion = "2"
 
 var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
@@ -136,19 +141,6 @@ func parseSax(d []byte) saxInfo {
 		si.problems = append(si.problems, "no part 1")
 	}
 	return si
-}
-
-// ---------------------------------------------------------------- pictures
-
-// picType returns the PI type for a classic picture file: 1 Koala, 2 Doodle.
-func picType(size int64) int {
-	switch size {
-	case 10003:
-		return 1
-	case 9218:
-		return 2
-	}
-	return 0
 }
 
 // ---------------------------------------------------------------- song text
@@ -283,34 +275,61 @@ type songFiles struct {
 	files map[string]string // lower ext -> real file name
 	sizes map[string]int64
 	mtime map[string]int64
+	pics  []picFile // pictures for this song (.pic, .pgg, .pjj), _alt ones included
 }
 
-// listSongs groups the files in one folder by song name.
+type picFile struct {
+	name  string
+	size  int64
+	mtime int64
+	alt   bool // NAME_alt.pic, NAME_alt2.pgg...
+}
+
+var picExts = map[string]int{".pic": 0, ".pgg": 1, ".pjj": 2} // order of preference
+
+var reAltSfx = regexp.MustCompile(`(?i)_alt\d*$`)
+
+// listSongs groups the files in one folder by song name. Pictures pair with
+// their song by name, with or without an _alt suffix; a picture whose name is
+// a little off (cut short, a stray underscore or space, other letter case)
+// still pairs when exactly one song fits.
 func listSongs(dir string) (map[string]*songFiles, error) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
 	songs := map[string]*songFiles{}
+	var loose []picFile
+	var looseBase []string
 	for _, e := range ents {
 		if e.IsDir() {
 			continue
 		}
 		name := e.Name()
 		ext := strings.ToLower(filepath.Ext(name))
-		if _, ok := partExt[ext]; !ok && ext != ".wds" && ext != ".pic" && ext != ".sax" {
+		_, isPart := partExt[ext]
+		_, isPic := picExts[ext]
+		if !isPart && !isPic && ext != ".wds" && ext != ".sax" {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
 			continue
 		}
 		base := name[:len(name)-len(ext)]
+		if isPic {
+			pf := picFile{name: name, size: info.Size(), mtime: info.ModTime().Unix()}
+			b := reAltSfx.ReplaceAllString(base, "")
+			pf.alt = b != base
+			loose = append(loose, pf)
+			looseBase = append(looseBase, b)
+			continue
+		}
 		key := strings.ToLower(base)
 		sf := songs[key]
 		if sf == nil {
 			sf = &songFiles{base: base, files: map[string]string{}, sizes: map[string]int64{}, mtime: map[string]int64{}}
 			songs[key] = sf
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
 		}
 		sf.files[ext] = name
 		sf.sizes[ext] = info.Size()
@@ -324,6 +343,47 @@ func listSongs(dir string) (map[string]*songFiles, error) {
 		if sf.files[".mus"] == "" && sf.files[".sax"] == "" {
 			delete(songs, k)
 		}
+	}
+	// pair the pictures
+	for i, pf := range loose {
+		b := looseBase[i]
+		if sf, ok := songs[strings.ToLower(b)]; ok {
+			sf.pics = append(sf.pics, pf)
+			continue
+		}
+		nb := norm(b)
+		var hit *songFiles
+		hits := 0
+		for _, sf := range songs {
+			ns := norm(sf.base)
+			if ns == nb || (len(nb) >= 8 && strings.HasPrefix(ns, nb)) {
+				hit = sf
+				hits++
+			}
+		}
+		if hits == 1 {
+			hit.pics = append(hit.pics, pf)
+			continue
+		}
+		// a song split into parts (NAME_A, NAME_B...) shares one picture
+		for _, sf := range songs {
+			if rePartSfx.MatchString(sf.base) && norm(rePartSfx.ReplaceAllString(sf.base, "")) == nb {
+				sf.pics = append(sf.pics, pf)
+			}
+		}
+	}
+	for _, sf := range songs {
+		sort.Slice(sf.pics, func(i, j int) bool {
+			a, b := sf.pics[i], sf.pics[j]
+			if a.alt != b.alt {
+				return !a.alt
+			}
+			ea, eb := picExts[strings.ToLower(filepath.Ext(a.name))], picExts[strings.ToLower(filepath.Ext(b.name))]
+			if ea != eb {
+				return ea < eb
+			}
+			return strings.ToLower(a.name) < strings.ToLower(b.name)
+		})
 	}
 	return songs, nil
 }
@@ -344,6 +404,11 @@ func (sf *songFiles) signature(kind string) string {
 	h := fnv.New64a()
 	for _, e := range exts {
 		fmt.Fprintf(h, "%s:%d:%d;", strings.ToLower(sf.files[e]), sf.sizes[e], sf.mtime[e])
+	}
+	if kind == "mus" {
+		for _, p := range sf.pics {
+			fmt.Fprintf(h, "%s:%d:%d;", strings.ToLower(p.name), p.size, p.mtime)
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -385,6 +450,7 @@ func buildRowMus(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 	problems = append(problems, mi.problems...)
 
 	partFiles := []string{sf.files[".mus"]}
+	parts := []part{{1, mus}}
 	n := 2
 	for ; n <= 8; n++ {
 		ext := ".str"
@@ -397,6 +463,7 @@ func buildRowMus(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 		}
 		pd, err := os.ReadFile(filepath.Join(dir, fn))
 		if err == nil {
+			parts = append(parts, part{n, pd})
 			for _, p := range parseMus(pd).problems {
 				problems = append(problems, strings.ToUpper(ext[1:])+": "+p)
 			}
@@ -413,26 +480,19 @@ func buildRowMus(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 		sort.Strings(stray)
 		problems = append(problems, "parts after a gap ignored: "+strings.Join(stray, " "))
 	}
-	parts := len(partFiles)
+	nparts := len(partFiles)
 	lyrics := sf.files[".wds"] != ""
 	listed := append([]string{}, partFiles...)
 	if lyrics {
 		listed = append(listed, sf.files[".wds"])
 	}
-	if pf := sf.files[".pic"]; pf != "" {
-		r["PIC"] = pf
-		if t := picType(sf.sizes[".pic"]); t > 0 {
-			r["PI"] = strconv.Itoa(t)
-		} else {
-			problems = append(problems, fmt.Sprintf("picture is not Koala or Doodle (%d bytes)", sf.sizes[".pic"]))
-		}
-	}
-	fl := parts - 1
+	problems = append(problems, setPictures(r, dir, sf.pics, "")...)
+	fl := nparts - 1
 	if lyrics {
 		fl |= 0x20
 	}
 	sum := md5.Sum(mus)
-	r["PARTS"] = strconv.Itoa(parts)
+	r["PARTS"] = strconv.Itoa(nparts)
 	r["PART_FILES"] = strings.Join(listed, ";")
 	r["FL"] = fmt.Sprintf("%02X", fl)
 	r["VIDEO"] = "unknown"
@@ -452,13 +512,15 @@ func buildRowMus(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 	} else {
 		r["MATCH"] = MatchPending
 	}
-	if lengths != nil {
+	setTiming(r, parts)
+	if r["LN"] == "" && r["LENGTH"] == "" && lengths != nil {
 		if t, ok := lengths.lookup(r["MUS_MD5"], filepath.ToSlash(filepath.Join(rel, sf.files[".mus"]))); ok {
 			r["LN"] = strconv.Itoa(t)
 			r["LENGTH"] = ticksToMSS(t)
 		}
 	}
 	r["SIG"] = sf.signature("mus")
+	r["IDX"] = RowVersion
 	if len(problems) == 0 {
 		r["STATUS"] = "OK"
 	} else {
@@ -552,6 +614,22 @@ func buildRowSax(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 	if t, ok := three(si.sections["ME"]); ok {
 		r["ME"] = strconv.Itoa(t)
 	}
+	if r["LN"] == "" || r["ME"] == "" {
+		var ps []part
+		for n := 1; n <= 8; n++ {
+			if p, ok := si.parts[n]; ok {
+				ps = append(ps, part{n, p})
+			}
+		}
+		t := newRow()
+		setTiming(t, ps)
+		if r["LN"] == "" {
+			r["LN"], r["LENGTH"] = t["LN"], t["LENGTH"]
+		}
+		if r["ME"] == "" {
+			r["ME"] = t["ME"]
+		}
+	}
 	g := guessSong(lines, sf.base, arrangerFor(rel))
 	if r["TI"] == "" {
 		r["TI"] = cleanTag(g.title)
@@ -570,6 +648,7 @@ func buildRowSax(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 		r["MATCH"] = MatchPending
 	}
 	r["SIG"] = sf.signature("sax")
+	r["IDX"] = RowVersion
 	if len(problems) == 0 {
 		r["STATUS"] = "OK"
 	} else {
@@ -714,4 +793,58 @@ func findSongLengths(root string) string {
 
 func readFile(dir, name string) ([]byte, error) {
 	return os.ReadFile(filepath.Join(dir, name))
+}
+
+// setTiming fills LN, ME and LENGTH by playing the song silently with the
+// SIDAmp engine. A song that never ends gets LENGTH "endless" and no LN/ME.
+func setTiming(r Row, parts []part) {
+	ln, me, endless := songTiming(parts)
+	switch {
+	case endless:
+		r["LN"], r["ME"], r["LENGTH"] = "", "", "endless"
+	case ln > 0:
+		r["LN"], r["ME"], r["LENGTH"] = strconv.Itoa(ln), strconv.Itoa(me), ticksToMSS(ln)
+	}
+}
+
+// setPictures fills PIC (the album art), PIC_ALT (the song's other pictures)
+// and PI (1 Koala, 2 Doodle) from the pictures that pair with the song.
+// chosen, if it is one of them, stays the album art.
+func setPictures(r Row, dir string, pics []picFile, chosen string) []string {
+	var problems, ok []string
+	kinds := map[string]int{}
+	for _, p := range pics {
+		d, err := os.ReadFile(filepath.Join(dir, p.name))
+		if err != nil {
+			problems = append(problems, "can't read picture "+p.name)
+			continue
+		}
+		kind, _, err := decodePicture(d, filepath.Ext(p.name))
+		if err != nil {
+			problems = append(problems, "picture "+p.name+": "+err.Error())
+			continue
+		}
+		kinds[p.name] = kind
+		ok = append(ok, p.name)
+	}
+	r["PIC"], r["PIC_ALT"], r["PI"] = "", "", ""
+	if len(ok) == 0 {
+		return problems
+	}
+	main := ok[0]
+	for _, n := range ok {
+		if strings.EqualFold(n, chosen) {
+			main = n
+		}
+	}
+	var alts []string
+	for _, n := range ok {
+		if n != main {
+			alts = append(alts, n)
+		}
+	}
+	r["PIC"] = main
+	r["PI"] = strconv.Itoa(kinds[main])
+	r["PIC_ALT"] = strings.Join(alts, ";")
+	return problems
 }

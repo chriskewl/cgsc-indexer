@@ -10,8 +10,10 @@ packed from that song would carry.
 
 ## index.csv: one row per song
 
-A song is a `.MUS` (part 1) with any `.STR` (part 2), `.SA3`-`.SA8` (parts 3-8), `.WDS` (lyrics) and `.PIC`
-(picture) of the same name. A `.SAX` file is a song of its own. If a folder holds both `NAME.MUS` and
+A song is a `.MUS` (part 1) with any `.STR` (part 2), `.SA3`-`.SA8` (parts 3-8), `.WDS` (lyrics) and pictures
+(`.PIC`, `.PGG`, `.PJJ`) of the same name. Pictures from the CGSC pictures add-on pair with their song when copied
+into its folder: `NAME_alt.pic`, `NAME_alt2.pgg` are extra pictures for `NAME`; a name cut short or with a stray
+underscore still pairs when only one song fits; one picture is shared by a song's parts (`NAME_A`, `NAME_B`). A `.SAX` file is a song of its own. If a folder holds both `NAME.MUS` and
 `NAME.SAX`, each gets a row.
 
 | Column | Meaning |
@@ -35,12 +37,13 @@ A song is a `.MUS` (part 1) with any `.STR` (part 2), `.SA3`-`.SA8` (parts 3-8),
 | `LY` | Lyricist |
 | `AN` | Arranger (SIDranged by): the composer folder's name for loose files |
 | `SY` | Synced by (who timed the lyrics) |
-| `LN` | Song length in player ticks (60 a second), from a `.SAX` or a Songlengths file |
-| `ME` | Music end in player ticks (from a `.SAX`) |
-| `LENGTH` | `LN` as m:ss |
+| `LN` | Song length in player ticks (60 a second): from a `.SAX`, else worked out by playing the song silently with SIDAmp's engine until every voice reaches HLT |
+| `ME` | Music end in player ticks: where the last note ends for good (what GAPLESS uses), from a `.SAX` or worked out the same way |
+| `LENGTH` | `LN` as m:ss, or `endless` for a song that never reaches HLT (still playing after an hour) |
 | `MX` | Per-part mix from a `.SAX`: one number per part, `;`-separated (0 default, 1 left, 2 right, 3 center) |
-| `PI` | Classic picture type: `1` Koala, `2` Doodle |
-| `PIC` | The picture's file name (`Tubular_Bells.pic`), or `(in .SAX)` |
+| `PI` | The album art's picture type: `1` Koala, `2` Doodle |
+| `PIC` | The album art's file name (`Tubular_Bells.pic`, `Batman_Theme.pgg`), or `(in .SAX)`. A person can pick another of the song's pictures in the review screen |
+| `PIC_ALT` | The song's other pictures, `;`-separated |
 | `PU` | C64U picture type, from a `.SAX` |
 | `WR` | What wrote the `.SAX` |
 | `MUS_MD5` | MD5 of the `.MUS` (or `.SAX` part 1), for matching against other lists |
@@ -51,7 +54,8 @@ A song is a `.MUS` (part 1) with any `.STR` (part 2), `.SA3`-`.SA8` (parts 3-8),
 | `MB_ID` | The MusicBrainz recording ID used |
 | `MB_SCORE` | MusicBrainz's score for that recording (0-100) |
 | `SIG` | A fingerprint of the song's files (names, sizes, dates), used to notice changes |
-| `STATUS` | `OK`, or the problems found (a voice that doesn't end in HLT, a picture that is neither Koala nor Doodle, parts after a gap) |
+| `STATUS` | `OK`, or the problems found (a voice that doesn't end in HLT, a picture that can't be read, parts after a gap) |
+| `IDX` | The row's format version (now `2`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
 
 All tags are plain ASCII, 64 bytes at most, in the set the `.SAX` spec allows (space, A-Z, a-z, 0-9 and
 punctuation except `\ ^ _ ` { | } ~`). Accented letters are turned into plain ones.
@@ -84,3 +88,17 @@ punctuation except `\ ^ _ ` { | } ~`). Accented letters are turned into plain on
 
 A player can read `folders.csv` alone to list the collection, then open only the `index.csv` files of the folders
 the listener picks.
+
+## Pictures
+
+`.PIC` files are Koala (load address `$6000`) or Doodle (`$5C00`) pictures, sometimes with a few bytes of padding
+from disk copies. `.PGG` is a packed Koala and `.PJJ` a packed Doodle (runs of `$FE`, value, count; a count of 0
+means 256); a few `.PIC` files are packed too. A player reads the file named in `PIC` and unpacks or trims it to a
+standard 10,003-byte Koala or 9,218-byte Doodle, the form the `.SAX` PI section holds.
+
+## Keeping work safe
+
+Before cgsc-indexer changes an `index.csv`, it copies it to `%APPDATA%\cgsc-indexer\backups\<date>\<archive>\<folder>\`
+(the first change of each day). Rescans keep rows whose files haven't changed exactly as they are; a changed song
+keeps its MusicBrainz match and typed tags when its music or search terms are the same, and tags set by hand
+(`manual`, `original`) are always kept.

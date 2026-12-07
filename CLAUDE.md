@@ -27,8 +27,15 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
 - File names `index.csv` and `folders.csv`, lower case (players on Android and the C64U match exact names).
 - Tags follow the .SAX spec: ASCII, 64 bytes max, no `\ ^ _ ` { | } ~`. Column meanings: `docs/INDEX-CSV.md`;
   update it with any column change.
-- Rescans keep rows whose `SIG` is unchanged exactly as they are, and keep matches and hand-typed tags when the
-  music (MUS_MD5) or the search terms are the same.
+- **Never lose Chris's work.** Rescans keep rows whose `SIG` and `IDX` are unchanged exactly as they are; a
+  rebuilt row keeps its match and tags when the music (MUS_MD5) or the search terms are the same, and `manual` /
+  `original` tags always. `index.csv` is backed up to `%APPDATA%\cgsc-indexer\backups\<date>\` before any change.
+  Bump `RowVersion` (catalog.go) when rows gain columns or better readings, so old rows refresh.
+- Lengths: `songTiming` (mixer.go) steps the engines silently: LN = all voices halted, ME = start of the final
+  stretch where every voice is halted or past its last note; endless after 1 hour (7 songs in CGSC 1.47; 36 real
+  songs run 15-54 minutes).
+- Pictures: `decodePicture` (pic.go) by load address ($6000 Koala, $5C00 Doodle), trims padding, unpacks GG/JJ
+  ($FE value count). Pairing rules in `listSongs`.
 - MusicBrainz: at most one request a second, User-Agent `cgsc-indexer/<version> ( https://chriskewl.com )`,
   answers cached in `%APPDATA%\cgsc-indexer\musicbrainz-cache.json`. Only contacted on Match or a review search.
 - Timing: the player is called 60 times a second (NTSC CIA 17,045 cycles at 1,022,727 Hz, JIF shifts it by 64);

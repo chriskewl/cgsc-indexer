@@ -18,8 +18,10 @@ By Chris Kewl. More at [chriskewl.com](https://chriskewl.com).
 
 - **Catalogs each folder** into its own `index.csv`, and lists every folder with its counts in a top-level
   `folders.csv`. Pick the folders you want; the others are left alone.
-- **Reads the songs:** `.MUS` (part 1), `.STR` (part 2), `.SA3`-`.SA8` (parts 3-8), `.WDS` lyrics and `.PIC`
-  pictures (Koala and Doodle, kept as album art), and existing `.SAX` files with their tags.
+- **Reads the songs:** `.MUS` (part 1), `.STR` (part 2), `.SA3`-`.SA8` (parts 3-8), `.WDS` lyrics, pictures
+  (`.PIC`, `.PGG`, `.PJJ`, Koala and Doodle, kept as album art; copy the CGSC pictures add-on into the song folders),
+  and existing `.SAX` files with their tags.
+- **Works out every song's length** (and where its last note ends) by playing it silently with SIDAmp's engine.
 - **Reads each song's own description text** (PETSCII, as Sidplayer shows it) to find the title and the artist,
   and keeps the full text in the index.
 - **Looks songs up on MusicBrainz** for artist, album, year, genre, composer and lyricist. A song is matched
@@ -64,7 +66,8 @@ is CC0 / CC BY-NC-SA: see [musicbrainz.org/doc/About/Data_License](https://music
 ## Where things are kept
 
 - The `index.csv` and `folders.csv` files: in the collection's folders.
-- Settings, the MusicBrainz answers and a log: `%APPDATA%\cgsc-indexer`.
+- Settings, the MusicBrainz answers, a log, and backups of each `index.csv` before it changes:
+  `%APPDATA%\cgsc-indexer`.
 - Nothing else is written anywhere, and nothing is sent anywhere but MusicBrainz.
 
 ## Building

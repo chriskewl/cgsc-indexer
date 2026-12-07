@@ -246,3 +246,65 @@ func songParts(dir string, sf *songFiles, source string) ([]part, []byte, int, e
 	}
 	return ps, nil, 0, nil
 }
+
+// maxTimingTicks is how long songTiming plays a song before calling it endless:
+// an hour. The CGSC holds pieces up to 54 minutes long (Super Mario World), so
+// the Android pre-scan's 15 minutes would call 36 real songs endless; only 7
+// songs in CGSC 1.47 truly loop forever.
+const maxTimingTicks = 60 * 60 * 60
+
+// songTiming plays a song silently, as SIDAmp for Android does when a song has
+// no stored length, and returns:
+//   ln: player calls until every voice has reached HLT (the song's length),
+//   me: the call where the music ended for good - every voice halted or resting
+//       after its last note (where GAPLESS stops),
+//   endless: true if it was still playing after an hour (a song that loops).
+func songTiming(parts []part) (ln, me int, endless bool) {
+	if len(parts) == 0 {
+		return 0, 0, false
+	}
+	engines := make([]*sidEngine, len(parts))
+	for i, p := range parts {
+		engines[i] = newEngine(p.data)
+	}
+	done := func() bool {
+		halted, past := true, true
+		for _, e := range engines {
+			if !e.halted() {
+				halted = false
+			}
+			if !e.pastLastNote() {
+				past = false
+			}
+		}
+		return halted || past
+	}
+	allHalted := func() bool {
+		for _, e := range engines {
+			if !e.halted() {
+				return false
+			}
+		}
+		return true
+	}
+	endStart := 0
+	for tick := 1; tick <= maxTimingTicks; tick++ {
+		for _, e := range engines {
+			e.step()
+		}
+		if done() {
+			if endStart == 0 {
+				endStart = tick
+			}
+		} else {
+			endStart = 0 // a repeat or phrase call brought the music back
+		}
+		if allHalted() {
+			if endStart == 0 {
+				endStart = tick
+			}
+			return tick, endStart, false
+		}
+	}
+	return 0, 0, true
+}

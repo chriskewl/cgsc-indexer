@@ -83,6 +83,9 @@
   .songtext { background: #0e1016; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font-family: Consolas, monospace;
     font-size: 12px; white-space: pre-wrap; color: #cfd6ff; min-height: 80px; }
   .pic { width: 200px; aspect-ratio: 320/200; border-radius: 6px; border: 1px solid var(--line); image-rendering: pixelated; background: #0e1016; }
+  .alts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .alts button { padding: 0; border-radius: 4px; overflow: hidden; line-height: 0; }
+  .alts img { width: 62px; aspect-ratio: 320/200; image-rendering: pixelated; display: block; }
   .facts { color: var(--dim); margin-top: 8px; font-size: 12px; }
   h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); margin: 18px 0 8px; font-weight: 600; }
   .player { display: flex; gap: 10px; align-items: center; }
@@ -199,7 +202,7 @@
         <div class="songtext" id="dtext"></div>
         <div class="facts" id="dfacts"></div>
       </div>
-      <div><img class="pic" id="dpic" alt=""><div class="facts" id="dpicnote"></div></div>
+      <div><img class="pic" id="dpic" alt="Album art"><div class="facts" id="dpicnote"></div><div class="alts" id="dalts"></div></div>
     </div>
     <h3>Listen</h3>
     <div class="player">
@@ -390,7 +393,7 @@ function renderSongs() {
     view.map((s, i) => `<tr data-i="${i}">${multi ? "<td class='muted'>" + esc(s.FOLDER) + "</td>" : ""}
       <td title="${esc(s.FILE)}">${esc(s.TI || s.FILE)}</td><td>${esc(s.AR)}</td><td>${esc(s.AL)}</td><td>${esc(s.YR)}</td>
       <td>${s.PARTS == 1 ? "mono" : s.PARTS == 2 ? "stereo" : esc(s.PARTS) + " SIDs"}</td><td>${s.LYRICS ? "✓" : ""}</td>
-      <td>${s.PIC ? (s.PI == 1 ? "Koala" : s.PI == 2 ? "Doodle" : "?") : ""}</td><td>${esc(s.LENGTH)}</td>
+      <td>${s.PIC ? (s.PI == 1 ? "Koala" : s.PI == 2 ? "Doodle" : "?") + (s.PIC_ALT ? " +" + s.PIC_ALT.split(";").length : "") : ""}</td><td>${esc(s.LENGTH)}</td>
       <td><span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span></td>
       <td class="${s.STATUS === "OK" ? "muted" : "bad"}" title="${esc(s.STATUS)}">${esc(s.STATUS)}</td></tr>`).join("") + "</tbody></table>";
   $("songs").querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = () => openSong(+tr.dataset.i));
@@ -416,6 +419,23 @@ function playSong() {
   a.play().catch(() => {});
 }
 
+const picURL = (s, f) => "/api/pic?folder=" + encodeURIComponent(s.FOLDER) + "&file=" + encodeURIComponent(f);
+// the album art, large, and the song's other pictures as thumbnails to pick from
+function showPictures(s) {
+  const canShow = s.PIC && s.PI && /\.(pic|pgg|pjj)$/i.test(s.PIC);
+  $("dpic").style.display = canShow ? "" : "none";
+  if (canShow) $("dpic").src = picURL(s, s.PIC);
+  const alts = s.PIC_ALT ? s.PIC_ALT.split(";") : [];
+  $("dpicnote").textContent = !s.PIC ? "No picture" :
+    (s.PI == 1 ? "Koala" : s.PI == 2 ? "Doodle" : "Picture") + " · album art" + (alts.length ? " · click another to use it instead" : "");
+  $("dalts").innerHTML = alts.map(f => `<button title="Use ${esc(f)} as album art" data-pic="${esc(f)}"><img src="${picURL(s, f)}" alt="${esc(f)}"></button>`).join("");
+  $("dalts").querySelectorAll("button").forEach(b => b.onclick = async () => {
+    try {
+      const row = await api("/api/setpic", {folder: s.FOLDER, file: s.FILE, source: s.SOURCE, pic: b.dataset.pic});
+      replaceSong(row); showPictures(view[cur]); toast("Album art changed to " + row.PIC);
+    } catch (e) { toast(e.message); }
+  });
+}
 function openSong(i) {
   const keepPlaying = !$("audio").paused && cur !== i;
   stopSong();
@@ -427,10 +447,7 @@ function openSong(i) {
   const parts = s.PARTS == 1 ? "mono" : s.PARTS == 2 ? "stereo" : s.PARTS + " SIDs";
   $("dfacts").innerHTML = `${esc(s.FOLDER)} / <b>${esc(s.FILE)}</b> · ${parts}${s.LYRICS ? " · lyrics" : ""}${s.LENGTH ? " · " + esc(s.LENGTH) : ""}
     · <span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span>${s.STATUS !== "OK" ? '<br><span class="bad">' + esc(s.STATUS) + "</span>" : ""}`;
-  const canShow = s.PIC && s.PI && s.PIC.toLowerCase().endsWith(".pic");
-  $("dpic").style.display = canShow ? "" : "none";
-  if (canShow) $("dpic").src = "/api/pic?folder=" + encodeURIComponent(s.FOLDER) + "&file=" + encodeURIComponent(s.PIC);
-  $("dpicnote").textContent = s.PIC ? (s.PI == 1 ? "Koala picture" : s.PI == 2 ? "Doodle picture" : "Picture in an unknown format") : "No picture";
+  showPictures(s);
   $("qtitle").value = s.Q_TITLE || s.TI || ""; $("qartist").value = s.Q_ARTIST || "";
   // "Synced by" is who timed the .WDS lyrics: shown only for songs that have them
   $("tags").innerHTML = TAGS.filter(([k]) => k !== "SY" || s.LYRICS === "Y")

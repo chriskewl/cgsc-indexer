@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"image"
 	"image/color"
 	"image/png"
@@ -16,8 +17,71 @@ var c64Palette = [16]color.RGBA{
 	{0x6C, 0x6C, 0x6C, 255}, {0x9A, 0xD2, 0x84, 255}, {0x6C, 0x5E, 0xB5, 255}, {0x95, 0x95, 0x95, 255},
 }
 
-// renderPic turns a Koala (multicolor) or Doodle (hires) picture into a
-// 320 x 200 PNG for the preview.
+const (
+	koalaSize  = 10003 // load address $6000 + bitmap, screen, color, background
+	doodleSize = 9218  // load address $5C00 + screen (1024) + bitmap (8192)
+)
+
+// unpackRLE undoes the GG / JJ packing used by .pgg and .pjj files (and a few
+// .pic files): $FE, value, count (0 = 256); anything else is itself.
+func unpackRLE(d []byte) []byte {
+	out := make([]byte, 0, 10240)
+	out = append(out, d[0], d[1])
+	for i := 2; i < len(d); {
+		if d[i] == 0xFE && i+2 < len(d) {
+			n := int(d[i+2])
+			if n == 0 {
+				n = 256
+			}
+			for k := 0; k < n; k++ {
+				out = append(out, d[i+1])
+			}
+			i += 3
+			continue
+		}
+		out = append(out, d[i])
+		i++
+	}
+	return out
+}
+
+func fitTo(d []byte, size int) []byte {
+	out := make([]byte, size)
+	copy(out, d)
+	return out
+}
+
+// decodePicture reads a CGSC picture (.pic, .pgg or .pjj) and returns its PI
+// type (1 Koala, 2 Doodle) and the picture as a standard Koala (10,003 bytes)
+// or Doodle (9,218 bytes) file, as the .SAX PI section holds it. The load
+// address tells the two apart; padding left by disk copies is dropped.
+func decodePicture(d []byte, ext string) (int, []byte, error) {
+	if len(d) < 16 {
+		return 0, nil, fmt.Errorf("too short to be a picture")
+	}
+	ext = strings.ToLower(ext)
+	load := int(d[0]) | int(d[1])<<8
+	switch {
+	case load == 0x6000 || (load != 0x5C00 && len(d) == koalaSize):
+		if ext != ".pgg" && len(d) >= koalaSize-1 {
+			return 1, fitTo(d, koalaSize), nil
+		}
+		if u := unpackRLE(d); len(u) >= koalaSize-1 && len(u) <= koalaSize+256 {
+			return 1, fitTo(u, koalaSize), nil
+		}
+	case load == 0x5C00 || len(d) == doodleSize:
+		if ext != ".pjj" && len(d) >= 2+1024+8000-1 {
+			return 2, fitTo(d, doodleSize), nil
+		}
+		if u := unpackRLE(d); len(u) >= 2+1024+8000 && len(u) <= doodleSize+256 {
+			return 2, fitTo(u, doodleSize), nil
+		}
+	}
+	return 0, nil, fmt.Errorf("not a Koala or Doodle picture (%d bytes, loads at $%04X)", len(d), load)
+}
+
+// renderPic turns a Koala (multicolor) or Doodle (hires) picture, as
+// decodePicture returns it, into a 320 x 200 PNG for the preview.
 func renderPic(d []byte) ([]byte, error) {
 	img := image.NewRGBA(image.Rect(0, 0, 320, 200))
 	switch len(d) {

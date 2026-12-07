@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"time"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -84,7 +85,7 @@ func folderStatus(root, rel string) FolderStatus {
 			key := strings.ToLower(sf.base) + "|" + kindSource(k)
 			seen[key] = true
 			o, ok := oldBy[key]
-			if !ok || o["SIG"] != sf.signature(k) {
+			if !ok || o["SIG"] != sf.signature(k) || o["IDX"] != RowVersion {
 				fs.Changed++
 			}
 		}
@@ -135,8 +136,9 @@ func keepFromOld(old, nw Row) {
 	if old["MATCH"] == "" || old["MATCH"] == MatchPending {
 		return
 	}
-	if !sameMusic && !sameQuery {
-		return // a different song now: look it up again
+	byHand := old["MATCH"] == MatchManual || old["MATCH"] == MatchOriginal
+	if !sameMusic && !sameQuery && !byHand {
+		return // a different song now: look it up again (hand-set tags are always kept)
 	}
 	fromSax := nw["SOURCE"] == "SAX"
 	for _, t := range TagTypes {
@@ -186,7 +188,7 @@ func scanFolder(root, rel string, lengths *SongLengths, force bool) (ScanResult,
 			key := strings.ToLower(sf.base) + "|" + kindSource(kind)
 			seen[key] = true
 			o, had := oldBy[key]
-			if had && !force && o["SIG"] == sf.signature(kind) {
+			if had && !force && o["SIG"] == sf.signature(kind) && o["IDX"] == RowVersion {
 				rows = append(rows, o)
 				res.Unchanged++
 				continue
@@ -199,6 +201,10 @@ func scanFolder(root, rel string, lengths *SongLengths, force bool) (ScanResult,
 			}
 			if had {
 				keepFromOld(o, r)
+				// keep the album art someone chose, if that picture is still there
+				if kind == "mus" && o["PIC"] != "" && o["PIC"] != r["PIC"] {
+					setPictures(r, dir, sf.pics, o["PIC"])
+				}
 				res.Updated++
 			} else {
 				res.Added++
@@ -211,6 +217,10 @@ func scanFolder(root, rel string, lengths *SongLengths, force bool) (ScanResult,
 			res.Removed++
 		}
 	}
+	if res.Added == 0 && res.Updated == 0 && res.Removed == 0 {
+		return res, nil // nothing changed: leave the file alone
+	}
+	backupIndex(root, rel)
 	if len(rows) == 0 {
 		os.Remove(idx)
 		return res, nil
@@ -254,6 +264,44 @@ func writeFolders(root string) error {
 	return writeCSV(filepath.Join(root, FoldersName), folderCols, rows)
 }
 
+// backupRoot, set at startup, is where index.csv files are copied before they
+// change: <backupRoot>/<date>/<archive folder>/<folder>/index.csv, the first
+// change of each day for each folder. Nothing a scan or an edit does can lose
+// the work in an index.csv for good.
+var backupRoot string
+
+func backupIndex(root, rel string) {
+	if backupRoot == "" {
+		return
+	}
+	src := filepath.Join(root, filepath.FromSlash(rel), IndexName)
+	d, err := os.ReadFile(src)
+	if err != nil {
+		return // nothing there yet
+	}
+	day := time.Now().Format("2006-01-02")
+	dst := filepath.Join(backupRoot, day, sanitizeForPath(root), filepath.FromSlash(rel), IndexName)
+	if _, err := os.Stat(dst); err == nil {
+		return // already saved today
+	}
+	os.MkdirAll(filepath.Dir(dst), 0755)
+	os.WriteFile(dst, d, 0644)
+}
+
+// sanitizeForPath turns an archive path like C:\Users\Chris\CGSC into one
+// folder name, so backups of different archives don't mix.
+func sanitizeForPath(p string) string {
+	var b strings.Builder
+	for _, r := range p {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '.' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return strings.Trim(b.String(), "_")
+}
+
 // updateRow changes one song's row in its folder's INDEX.CSV.
 func updateRow(root, rel, file, source string, fn func(Row)) (Row, error) {
 	idx := filepath.Join(root, filepath.FromSlash(rel), IndexName)
@@ -271,5 +319,6 @@ func updateRow(root, rel, file, source string, fn func(Row)) (Row, error) {
 	if hit == nil {
 		return nil, os.ErrNotExist
 	}
+	backupIndex(root, rel)
 	return hit, writeCSV(idx, Columns, rows)
 }
