@@ -174,7 +174,7 @@ func (a *App) matchJob(folders []string, redo bool) func(ctx context.Context) {
 			}
 		}
 		a.dataMu.Unlock()
-		a.logf("Looking up %d songs on MusicBrainz (about one a second).", len(list))
+		a.logf("Looking up %d songs on MusicBrainz (one every second or two).", len(list))
 		counts := map[string]int{}
 		fails := 0
 		for i, t := range list {

@@ -59,7 +59,8 @@ File names are lower case, as players on Android and the C64 Ultimate look for t
 ## MusicBrainz
 
 cgsc-indexer contacts MusicBrainz only when you press **Match** or search in the review screen, and sends only
-the song title and artist it is looking for. It keeps to MusicBrainz's limit of one request a second and names
+the song title and artist it is looking for. It stays under MusicBrainz's limit (one request every 1.5 seconds or so,
+slowing down by itself if MusicBrainz says it is busy) and names
 itself in every request. Answers are saved on your computer, so a song is never looked up twice. MusicBrainz data
 is CC0 / CC BY-NC-SA: see [musicbrainz.org/doc/About/Data_License](https://musicbrainz.org/doc/About/Data_License).
 

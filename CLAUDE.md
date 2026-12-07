@@ -39,7 +39,8 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   name the .WDS maker (SY). SY: title card, else .WDS, else arranger (Chris's rule). In a .WDS, $00 ends a line.
 - Pictures: `decodePicture` (pic.go) by load address ($6000 Koala, $5C00 Doodle), trims padding, unpacks GG/JJ
   ($FE value count). Pairing rules in `listSongs`.
-- MusicBrainz: at most one request a second, User-Agent `cgsc-indexer/<version> ( https://chriskewl.com )`,
+- MusicBrainz: one request every ~1.5 s with random jitter (its limit is ~1/s per IP, averaged; going over
+  declines everything with 503), doubling up to 8 s after a 503 and easing back after successes; User-Agent `cgsc-indexer/<version> ( https://chriskewl.com )`,
   answers cached in `%APPDATA%\cgsc-indexer\musicbrainz-cache.json`. Only contacted on Match or a review search.
 - Timing: the player is called 60 times a second (NTSC CIA 17,045 cycles at 1,022,727 Hz, JIF shifts it by 64);
   LN/ME are player ticks.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math/rand"
 	"strconv"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ const userAgent = "cgsc-indexer/" + Version + " ( https://chriskewl.com )"
 type MB struct {
 	mu       sync.Mutex
 	last     time.Time
+	gap      time.Duration // time between requests: grows after a 503, eases back after successes
 	cacheMu  sync.Mutex
 	cache    map[string]string
 	path     string
@@ -74,7 +76,13 @@ func (m *MB) get(path string, q url.Values) ([]byte, error) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if wait := 1100*time.Millisecond - time.Since(m.last); wait > 0 {
+	// MusicBrainz allows about one request a second per IP, averaged, and
+	// declines everything while you're over. Stay well under it, at random
+	// intervals as MusicBrainz asks, and back off after a 503.
+	if m.gap < minGap {
+		m.gap = minGap
+	}
+	if wait := m.gap + time.Duration(rand.Int63n(int64(300*time.Millisecond))) - time.Since(m.last); wait > 0 {
 		time.Sleep(wait)
 	}
 	req, _ := http.NewRequest("GET", u, nil)
@@ -83,12 +91,14 @@ func (m *MB) get(path string, q url.Values) ([]byte, error) {
 	resp, err := m.client.Do(req)
 	m.last = time.Now()
 	if err != nil {
+		m.slower()
 		return nil, &unavailableError{msg: "MusicBrainz can't be reached (" + shortNetErr(err) + ")"}
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	switch {
 	case resp.StatusCode == 503 || resp.StatusCode == 429 || resp.StatusCode == 502 || resp.StatusCode == 504:
+		m.slower()
 		ue := &unavailableError{msg: fmt.Sprintf("MusicBrainz is busy (%d)", resp.StatusCode)}
 		if ra, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && ra > 0 {
 			ue.retryAfter = time.Duration(ra) * time.Second
@@ -99,6 +109,9 @@ func (m *MB) get(path string, q url.Values) ([]byte, error) {
 	case resp.StatusCode != 200:
 		return nil, fmt.Errorf("MusicBrainz answered %d", resp.StatusCode)
 	}
+	if m.gap > minGap { // answering again: ease back toward the normal pace
+		m.gap = max(minGap, m.gap*9/10)
+	}
 	m.cacheMu.Lock()
 	m.cache[u] = string(body)
 	m.dirty++
@@ -107,6 +120,16 @@ func (m *MB) get(path string, q url.Values) ([]byte, error) {
 		go m.save()
 	}
 	return body, nil
+}
+
+const (
+	minGap = 1500 * time.Millisecond // normal pace: well under one a second
+	maxGap = 8 * time.Second
+)
+
+// slower doubles the gap between requests after a refusal (called with m.mu held).
+func (m *MB) slower() {
+	m.gap = min(max(m.gap*2, minGap*2), maxGap)
 }
 
 // unavailableError means MusicBrainz is busy (503, 429...) or out of reach:
