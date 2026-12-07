@@ -19,7 +19,7 @@ const ticksPerSecond = 60
 var Columns = []string{
 	"FILE", "SOURCE", "PARTS", "PART_FILES", "FL", "VIDEO", "LYRICS",
 	"TK", "TI", "AR", "AL", "YR", "RD", "GN", "BP", "CO", "LY", "AN", "SY",
-	"LN", "ME", "LENGTH", "MX", "PI", "PIC", "PIC_ALT", "PU", "WR",
+	"LN", "ME", "LENGTH", "MX", "PI", "CROP", "PIC", "PIC_ALT", "PU", "WR",
 	"MUS_MD5", "TEXT", "Q_TITLE", "Q_ARTIST", "MATCH", "MB_ID", "MB_SCORE",
 	"SIG", "STATUS", "IDX",
 }
@@ -27,7 +27,7 @@ var Columns = []string{
 // RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
 // columns, lengths...). A row with an older IDX is rebuilt on the next scan,
 // keeping its matches and typed tags, even if the song's files are unchanged.
-const RowVersion = "3"
+const RowVersion = "4"
 
 var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
@@ -744,6 +744,9 @@ func buildRowSax(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 	if v := si.sections["PI"]; len(v) > 0 {
 		r["PI"] = strconv.Itoa(int(v[0]))
 		r["PIC"] = "(in .SAX)"
+		if len(v) > 1 {
+			r["CROP"] = strconv.Itoa(int(v[1])) // the crop byte follows the type
+		}
 	}
 	if v := si.sections["PU"]; len(v) > 0 {
 		r["PU"] = strconv.Itoa(int(v[0]))
@@ -974,21 +977,23 @@ func setTiming(r Row, parts []part) {
 func setPictures(r Row, dir string, pics []picFile, chosen string) []string {
 	var problems, ok []string
 	kinds := map[string]int{}
+	decoded := map[string][]byte{}
 	for _, p := range pics {
 		d, err := os.ReadFile(filepath.Join(dir, p.name))
 		if err != nil {
 			problems = append(problems, "can't read picture "+p.name)
 			continue
 		}
-		kind, _, err := decodePicture(d, filepath.Ext(p.name))
+		kind, data, err := decodePicture(d, filepath.Ext(p.name))
 		if err != nil {
 			problems = append(problems, "picture "+p.name+": "+err.Error())
 			continue
 		}
 		kinds[p.name] = kind
+		decoded[p.name] = data
 		ok = append(ok, p.name)
 	}
-	r["PIC"], r["PIC_ALT"], r["PI"] = "", "", ""
+	r["PIC"], r["PIC_ALT"], r["PI"], r["CROP"] = "", "", "", ""
 	if len(ok) == 0 {
 		return problems
 	}
@@ -1006,6 +1011,7 @@ func setPictures(r Row, dir string, pics []picFile, chosen string) []string {
 	}
 	r["PIC"] = main
 	r["PI"] = strconv.Itoa(kinds[main])
+	r["CROP"] = strconv.Itoa(autoCrop(decoded[main]))
 	r["PIC_ALT"] = strings.Join(alts, ";")
 	return problems
 }

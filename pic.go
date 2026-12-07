@@ -83,6 +83,20 @@ func decodePicture(d []byte, ext string) (int, []byte, error) {
 // renderPic turns a Koala (multicolor) or Doodle (hires) picture, as
 // decodePicture returns it, into a 320 x 200 PNG for the preview.
 func renderPic(d []byte) ([]byte, error) {
+	img, err := picImage(d)
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// picImage draws a Koala or Doodle picture (as decodePicture returns it) at
+// 320 x 200.
+func picImage(d []byte) (*image.RGBA, error) {
 	img := image.NewRGBA(image.Rect(0, 0, 320, 200))
 	switch len(d) {
 	case 10003: // Koala: bitmap, screen, color, background
@@ -132,9 +146,71 @@ func renderPic(d []byte) ([]byte, error) {
 	default:
 		return nil, fmt.Errorf("not a Koala or Doodle picture (%d bytes)", len(d))
 	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		return nil, err
+	return img, nil
+}
+
+// Crop values, as the .SAX PI section's crop byte: where players that show
+// square album art take the 200 x 200 square from.
+const (
+	CropMiddle = 0
+	CropLeft   = 1
+	CropRight  = 2
+)
+
+// cropStart is where each crop's square begins on the 320-wide screen.
+var cropStart = map[int]int{CropLeft: 0, CropMiddle: 60, CropRight: 120}
+
+// autoCrop picks the square that holds the most of the drawing: pixels that
+// differ from the background (the picture's most common color), with edges
+// counting extra. The middle wins unless a side holds clearly more.
+func autoCrop(d []byte) int {
+	img, err := picImage(d)
+	if err != nil {
+		return CropMiddle
 	}
-	return buf.Bytes(), nil
+	count := map[[3]uint8]int{}
+	for y := 0; y < 200; y++ {
+		for x := 0; x < 320; x++ {
+			c := img.RGBAAt(x, y)
+			count[[3]uint8{c.R, c.G, c.B}]++
+		}
+	}
+	var bg [3]uint8
+	best := -1
+	for c, n := range count {
+		if n > best {
+			bg, best = c, n
+		}
+	}
+	col := make([]float64, 320)
+	for x := 0; x < 320; x++ {
+		for y := 0; y < 200; y++ {
+			c := img.RGBAAt(x, y)
+			k := [3]uint8{c.R, c.G, c.B}
+			if k != bg {
+				col[x]++
+			}
+			if x > 0 {
+				p := img.RGBAAt(x-1, y)
+				if p != c {
+					col[x] += 2 // detail
+				}
+			}
+		}
+	}
+	sum := func(from int) float64 {
+		t := 0.0
+		for x := from; x < from+200; x++ {
+			t += col[x]
+		}
+		return t
+	}
+	mid, left, right := sum(cropStart[CropMiddle]), sum(cropStart[CropLeft]), sum(cropStart[CropRight])
+	switch {
+	case left > mid*1.12 && left >= right:
+		return CropLeft
+	case right > mid*1.12 && right > left:
+		return CropRight
+	}
+	return CropMiddle
 }

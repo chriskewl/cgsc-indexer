@@ -79,7 +79,23 @@
   .dhead { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
   .dhead h2 { flex: 1; margin: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dbody { overflow: auto; padding: 14px 16px; flex: 1; }
-  .info { display: grid; grid-template-columns: 1fr 200px; gap: 14px; }
+  .info { display: grid; grid-template-columns: 1fr 240px; gap: 16px; }
+  /* now-playing preview, after SIDAmp for Android */
+  .mock { background: #10111a; border-radius: 12px; padding: 10px 10px 12px; }
+  .mockart { width: 220px; height: 220px; border-radius: 10px; background-color: #000; background-repeat: no-repeat; image-rendering: pixelated; overflow: hidden; }
+  .mockcard { width: 100%; height: 100%; box-sizing: border-box; padding: 14px; background: #352879; color: #6C5EB5; font: 12px/1.35 Consolas, monospace; text-transform: uppercase; white-space: pre-wrap; overflow: hidden; display: none; }
+  .mocktitle { color: #fff; font-weight: 700; font-size: 17px; margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mockartist { color: #B4B6C2; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .picwrap { position: relative; width: 240px; margin-top: 10px; line-height: 0; }
+  .picwrap .pic { width: 240px; border: 0; border-radius: 0; display: block; }
+  .cropbox { position: absolute; top: 0; height: 100%; width: 62.5%; box-sizing: border-box; border: 2px solid #EDF171; border-radius: 3px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); pointer-events: none; transition: left .15s; }
+  .picwrap { overflow: hidden; border-radius: 6px; }
+  .seg { display: flex; margin-top: 8px; }
+  .seg button { flex: 1; border-radius: 0; padding: 5px 0; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button + button { border-left: 0; }
+  .seg button.on { background: #EDF171; color: #14161c; border-color: #EDF171; font-weight: 600; }
   .songtext { background: #0e1016; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font-family: Consolas, monospace;
     font-size: 12px; white-space: pre-wrap; color: #cfd6ff; min-height: 80px; }
   .pic { width: 200px; aspect-ratio: 320/200; border-radius: 6px; border: 1px solid var(--line); image-rendering: pixelated; background: #0e1016; }
@@ -238,7 +254,20 @@
         <div class="songtext" id="dtext"></div>
         <div class="facts" id="dfacts"></div>
       </div>
-      <div><img class="pic" id="dpic" alt="Album art"><div class="facts" id="dpicnote"></div><div class="alts" id="dalts"></div></div>
+      <div class="artcol">
+        <div class="mock" aria-label="How the phone and desktop players will show this song">
+          <div class="mockart" id="mockart"><div class="mockcard" id="mockcard"></div></div>
+          <div class="mocktitle" id="mocktitle"></div>
+          <div class="mockartist" id="mockartist"></div>
+        </div>
+        <div id="artcontrols">
+          <div class="picwrap"><img class="pic" id="dpic" alt="The whole picture"><div class="cropbox" id="cropbox"></div></div>
+          <div class="seg" role="group" aria-label="Square album art from">
+            <button data-crop="1">Left</button><button data-crop="0">Middle</button><button data-crop="2">Right</button>
+          </div>
+        </div>
+        <div class="facts" id="dpicnote"></div><div class="alts" id="dalts"></div>
+      </div>
     </div>
     <h3>Listen</h3>
     <div class="player" id="player">
@@ -594,13 +623,33 @@ function toggleMute() { const v = +$("volbar").value; if (v > 0) { lastVol = v; 
 })();
 
 const picURL = (s, f) => "/api/pic?folder=" + encodeURIComponent(s.FOLDER) + "&file=" + encodeURIComponent(f);
-// the album art, large, and the song's other pictures as thumbnails to pick from
+// the album art as the players will show it (square, where the crop says), the
+// whole picture with that square outlined, and the song's other pictures
+const CROP_X = {1: 0, 0: 60, 2: 120}; // where the 200 x 200 square starts on the 320-wide picture
 function showPictures(s) {
   const canShow = s.PIC && s.PI && /\.(pic|pgg|pjj)$/i.test(s.PIC);
-  $("dpic").style.display = canShow ? "" : "none";
-  if (canShow) $("dpic").src = picURL(s, s.PIC);
+  const crop = +(s.CROP || 0);
+  const art = $("mockart"), card = $("mockcard");
+  if (canShow) {
+    const url = picURL(s, s.PIC), k = 220 / 200;   // square of 200 shown at 220
+    art.style.backgroundImage = `url("${url}")`;
+    art.style.backgroundSize = (320 * k) + "px " + (200 * k) + "px";
+    art.style.backgroundPosition = (-CROP_X[crop] * k) + "px 0";
+    card.style.display = "none";
+    $("dpic").src = url;
+    $("cropbox").style.left = (CROP_X[crop] / 320 * 100) + "%";
+    $("artcontrols").style.display = "";
+    document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", +b.dataset.crop === crop));
+  } else {
+    // no picture: the players show the song's title card
+    art.style.backgroundImage = "none";
+    card.style.display = "block";
+    card.textContent = (s.TEXT || s.TI || s.FILE).split(" | ").join("\n");
+    $("artcontrols").style.display = "none";
+  }
+  updateMock();
   const alts = s.PIC_ALT ? s.PIC_ALT.split(";") : [];
-  $("dpicnote").textContent = !s.PIC ? "No picture" :
+  $("dpicnote").textContent = !s.PIC ? "No picture: players show the title card." :
     (s.PI == 1 ? "Koala" : s.PI == 2 ? "Doodle" : "Picture") + " · album art" + (alts.length ? " · click another to use it instead" : "");
   $("dalts").innerHTML = alts.map(f => `<button title="Use ${esc(f)} as album art" data-pic="${esc(f)}"><img src="${picURL(s, f)}" alt="${esc(f)}"></button>`).join("");
   $("dalts").querySelectorAll("button").forEach(b => b.onclick = async () => {
@@ -610,6 +659,23 @@ function showPictures(s) {
     } catch (e) { toast(e.message); }
   });
 }
+// the preview's title and artist follow the tag fields as you type
+function updateMock() {
+  const s = view[cur]; if (!s) return;
+  const ti = $("t_TI") ? $("t_TI").value : s.TI, ar = $("t_AR") ? $("t_AR").value : s.AR;
+  $("mocktitle").textContent = ti || s.FILE;
+  $("mockartist").textContent = ar || "";
+}
+document.addEventListener("input", e => { if (e.target.id === "t_TI" || e.target.id === "t_AR") updateMock(); });
+document.addEventListener("click", async e => {
+  const b = e.target.closest && e.target.closest(".seg button[data-crop]");
+  if (!b || cur < 0) return;
+  const s = view[cur];
+  try {
+    const row = await api("/api/setcrop", {folder: s.FOLDER, file: s.FILE, source: s.SOURCE, crop: +b.dataset.crop});
+    replaceSong(row); showPictures(view[cur]);
+  } catch (err) { toast(err.message); }
+});
 function openSong(i) {
   stopSong();
   cur = i; const s = view[i];
@@ -626,6 +692,7 @@ function openSong(i) {
   $("tags").innerHTML = TAGS.filter(([k]) => k !== "SY" || s.LYRICS === "Y")
     .map(([k, l]) => `<label for="t_${k}">${l}</label><input type="text" id="t_${k}" maxlength="64" value="${esc(s[k])}">`).join("");
   $("cands").innerHTML = "";
+  updateMock();
   playerReset(s);
   if (s.MATCH === "review" || s.MATCH === "none") searchMB();
 }
@@ -667,6 +734,7 @@ async function useCandidate(id, btn) {
     const row = await api("/api/apply", {folder: s.FOLDER, file: s.FILE, source: s.SOURCE, id, title: $("qtitle").value, artist: $("qartist").value});
     replaceSong(row);
     TAGS.forEach(([k]) => { const el = $("t_" + k); if (el) el.value = row[k] || ""; });
+    updateMock();
     toast("Tags filled in from MusicBrainz. Check them, then Save or Save and Next.");
     btn.textContent = "✓";
     openSongKeepCands();

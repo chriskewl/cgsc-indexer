@@ -42,6 +42,7 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 | `LENGTH` | `LN` as m:ss, or `endless` for a song that never reaches HLT (still playing after an hour) |
 | `MX` | Per-part mix from a `.SAX`: one number per part, `;`-separated (0 default, 1 left, 2 right, 3 center) |
 | `PI` | The album art's picture type: `1` Koala, `2` Doodle |
+| `CROP` | The PI crop byte: where players that show square album art take the 200 x 200 square from the 320 x 200 picture: `0` middle (x 60), `1` left (x 0), `2` right (x 120). From a `.SAX`'s PI section; for loose pictures chosen automatically (the square holding the most of the drawing, the middle unless a side is clearly better) and settable in the review screen |
 | `PIC` | The album art's file name (`Tubular_Bells.pic`, `Batman_Theme.pgg`), or `(in .SAX)`. A person can pick another of the song's pictures in the review screen |
 | `PIC_ALT` | The song's other pictures, `;`-separated |
 | `PU` | C64U picture type, from a `.SAX` |
@@ -55,7 +56,7 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 | `MB_SCORE` | MusicBrainz's score for that recording (0-100) |
 | `SIG` | A fingerprint of the song's files (names, sizes, dates), used to notice changes |
 | `STATUS` | `OK`, or the problems found (a voice that doesn't end in HLT, a picture that can't be read, parts after a gap) |
-| `IDX` | The row's format version (now `3`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
+| `IDX` | The row's format version (now `4`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
 
 All tags are plain ASCII, 64 bytes at most, in the set the `.SAX` spec allows (space, A-Z, a-z, 0-9 and
 punctuation except `\ ^ _ ` { | } ~`). Accented letters are turned into plain ones.

@@ -205,6 +205,10 @@ func scanFolder(root, rel string, lengths *SongLengths, force bool) (ScanResult,
 				if kind == "mus" && o["PIC"] != "" && o["PIC"] != r["PIC"] {
 					setPictures(r, dir, sf.pics, o["PIC"])
 				}
+				// and the crop someone chose, while it's the same picture
+				if kind == "mus" && o["CROP"] != "" && o["PIC"] == r["PIC"] {
+					r["CROP"] = o["CROP"]
+				}
 				res.Updated++
 			} else {
 				res.Added++

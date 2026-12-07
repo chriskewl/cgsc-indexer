@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"strconv"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -736,6 +737,30 @@ func (a *App) routes() *http.ServeMux {
 		}
 		w.Header().Set("Content-Type", "image/png")
 		w.Write(png)
+	})
+	// choose where square album art is taken from the picture (the PI crop byte)
+	mux.HandleFunc("/api/setcrop", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			Folder, File, Source string
+			Crop                 int
+		}
+		if err := readBody(r, &b); err != nil || b.Crop < 0 || b.Crop > 2 {
+			httpErr(w, fmt.Errorf("crop must be 0 (middle), 1 (left) or 2 (right)"), 400)
+			return
+		}
+		rel, err := safeRel(b.Folder)
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		a.dataMu.Lock()
+		defer a.dataMu.Unlock()
+		row, err := updateRow(a.root(), rel, b.File, b.Source, func(r Row) { r["CROP"] = strconv.Itoa(b.Crop) })
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		writeJSON(w, row)
 	})
 	// choose which of a song's pictures is its album art
 	mux.HandleFunc("/api/setpic", func(w http.ResponseWriter, r *http.Request) {

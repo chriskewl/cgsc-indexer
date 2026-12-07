@@ -38,7 +38,9 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   songwriters (LY, CO); "SID & EXT WDS BY", ".WDS FILE ADDED BY", "EXTENDED WORDS BY" (and "WDS BY" inside a .WDS)
   name the .WDS maker (SY). SY: title card, else .WDS, else arranger (Chris's rule). In a .WDS, $00 ends a line.
 - Pictures: `decodePicture` (pic.go) by load address ($6000 Koala, $5C00 Doodle), trims padding, unpacks GG/JJ
-  ($FE value count). Pairing rules in `listSongs`.
+  ($FE value count). Pairing rules in `listSongs`. CROP = the PI crop byte (0 middle x60, 1 left x0, 2 right
+  x120, same as sidamp-android's `C64ArtRenderer.squareArt`); `autoCrop` picks it for loose pictures, a chosen
+  crop is kept while the picture stays the same.
 - Own MusicBrainz server (Settings): address + access key, sent as `Authorization: Bearer <key>`; no pacing; out
   of reach -> MusicBrainz.org for 5 minutes. The server brief is `docs/MUSICBRAINZ-SERVER.md` (Chris's WAN Proxmox,
   musicbrainz-docker behind Caddy). The cache is keyed without the server, so answers are shared.

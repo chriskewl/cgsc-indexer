@@ -33,6 +33,9 @@ First release.
 - All the pictures from the CGSC pictures add-on, copied into the song folders: Koala and Doodle `.pic` (padded
   ones too), packed `.pgg` and `.pjj`, `_alt` extras, near-miss names, one picture shared by a song's _A/_B parts.
   New `PIC_ALT` column; pick the album art in the review screen.
+- Album-art crop (the .SAX PI crop byte) in a new CROP column: read from .SAX files, chosen automatically for
+  loose pictures, and set in the review screen, which now shows a now-playing preview like SIDAmp for Android
+  (the square art, title and artist; the title card when there's no picture) with Left / Middle / Right.
 - Synced by (who made the .WDS) filled in for songs with lyrics: from the title card or the .WDS when they name
   someone, else the arranger. Lyricist and Composer read from the song's text ("WORDS AND MUSIC BY…").
   Short names without vowels stay in capitals (CPR, DC).
