@@ -156,10 +156,11 @@ type mbGenre struct {
 }
 
 type mbRelation struct {
-	Type   string `json:"type"`
-	Work   *struct {
-		ID    string `json:"id"`
-		Title string `json:"title"`
+	Type string `json:"type"`
+	Work *struct {
+		ID        string       `json:"id"`
+		Title     string       `json:"title"`
+		Relations []mbRelation `json:"relations"` // with inc=work-level-rels
 	} `json:"work"`
 	Artist *struct {
 		ID   string `json:"id"`
@@ -348,7 +349,7 @@ type Details struct {
 
 func (m *MB) Details(recID string, fromSearch *mbRecording) (Details, error) {
 	var d Details
-	body, err := m.get("/recording/"+recID, url.Values{"inc": {"artist-credits+releases+release-groups+genres+work-rels"}})
+	body, err := m.get("/recording/"+recID, url.Values{"inc": {"artist-credits+releases+release-groups+genres+work-rels+work-level-rels+artist-rels"}})
 	if err != nil {
 		return d, err
 	}
@@ -388,14 +389,19 @@ func (m *MB) Details(recID string, fromSearch *mbRecording) (Details, error) {
 		if rel.Type != "performance" || rel.Work == nil {
 			continue
 		}
-		wb, err := m.get("/work/"+rel.Work.ID, url.Values{"inc": {"artist-rels"}})
-		if err != nil {
-			break
-		}
+		// the work's credits usually come with the recording (work-level-rels);
+		// ask for the work on its own only if they didn't
 		var w struct {
 			Relations []mbRelation `json:"relations"`
 		}
-		json.Unmarshal(wb, &w)
+		w.Relations = rel.Work.Relations
+		if len(w.Relations) == 0 {
+			wb, err := m.get("/work/"+rel.Work.ID, url.Values{"inc": {"artist-rels"}})
+			if err != nil {
+				break
+			}
+			json.Unmarshal(wb, &w)
+		}
 		var comp, lyr, writ []string
 		for _, wr := range w.Relations {
 			if wr.Artist == nil {
@@ -515,4 +521,13 @@ func (m *MB) Candidates(title, artist string) ([]Candidate, error) {
 		out = append(out, toCandidate(r))
 	}
 	return out, nil
+}
+
+// Prefetch looks up a recording's details in the background, so picking it
+// later is instant (the answers land in the cache).
+func (m *MB) Prefetch(recID string) {
+	go func() {
+		m.Details(recID, nil)
+		m.save()
+	}()
 }

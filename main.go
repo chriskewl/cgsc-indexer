@@ -473,6 +473,9 @@ func (a *App) routes() *http.ServeMux {
 		if c == nil {
 			c = []Candidate{}
 		}
+		if len(c) > 0 {
+			a.mb.Prefetch(c[0].ID) // the likely pick: have it ready
+		}
 		writeJSON(w, c)
 	})
 	mux.HandleFunc("/api/apply", func(w http.ResponseWriter, r *http.Request) {

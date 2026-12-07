@@ -400,6 +400,7 @@ async function searchMB() {
   $("cands").innerHTML = '<div class="muted">Searching MusicBrainz…</div>';
   try {
     const c = await api("/api/candidates?title=" + encodeURIComponent(t) + "&artist=" + encodeURIComponent(a));
+    lastCands = c;
     if (!c.length) { $("cands").innerHTML = '<div class="muted">Nothing found. Try a shorter title, drop the artist, or type the tags below.</div>'; return; }
     $("cands").innerHTML = `<table class="cands"><thead><tr><th>Title</th><th>Artist</th><th>Album</th><th>Year</th><th>Length</th><th class="num">Score</th><th></th></tr></thead><tbody>` +
       c.slice(0, 10).map((x, i) => `<tr class="${i === 0 ? "best" : ""}"><td>${esc(x.title)}${x.note ? ' <span class="muted">(' + esc(x.note) + ")</span>" : ""}</td>
@@ -415,14 +416,23 @@ function replaceSong(row) {
   const j = songs.findIndex(x => x.FOLDER === s.FOLDER && x.FILE === s.FILE && x.SOURCE === s.SOURCE);
   if (j >= 0) Object.assign(songs[j], row);
 }
+let lastCands = [];
 async function useCandidate(id, btn) {
   const s = view[cur];
+  // fill in at once what the list already shows; the rest follows
+  const c = lastCands.find(x => x.id === id);
+  if (c) {
+    if (c.artist) $("t_AR").value = c.artist;
+    if (c.album) $("t_AL").value = c.album;
+    if (c.year) $("t_YR").value = c.year;
+  }
   btn.disabled = true; btn.textContent = "…";
   try {
     const row = await api("/api/apply", {folder: s.FOLDER, file: s.FILE, source: s.SOURCE, id, title: $("qtitle").value, artist: $("qartist").value});
     replaceSong(row);
     TAGS.forEach(([k]) => $("t_" + k).value = row[k] || "");
     toast("Tags filled in from MusicBrainz. Check them, then Save and next.");
+    btn.textContent = "✓";
     openSongKeepCands();
   } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = "Use"; }
 }
