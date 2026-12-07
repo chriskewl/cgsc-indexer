@@ -22,13 +22,13 @@ func runTray(a *App, url string) {
 	}
 	systray.Run(func() {
 		systray.SetIcon(trayIcon)
-		systray.SetTitle("cgsc-indexer")
-		systray.SetTooltip("cgsc-indexer " + Version + "\n" + url)
-		open := systray.AddMenuItem("Open cgsc-indexer", "Open the window in your browser")
+		systray.SetTitle(AppName)
+		systray.SetTooltip(AppName + " " + Version + "\n" + url)
+		open := systray.AddMenuItem("Open "+AppName, "Open the window")
 		addr := systray.AddMenuItem("Running at "+url, "The address cgsc-indexer is using")
 		addr.Disable()
 		systray.AddSeparator()
-		quit := systray.AddMenuItem("Quit", "Stop cgsc-indexer")
+		quit := systray.AddMenuItem("Quit", "Stop "+AppName)
 		systray.SetOnTapped(func() { openWindow(url, a.cfgDir) })
 		go func() {
 			for {

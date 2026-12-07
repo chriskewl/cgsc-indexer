@@ -1,6 +1,7 @@
 # cgsc-indexer - notes for Claude
 
-A Windows tool by Chris Kewl (chriskewl.com) that catalogs the CGSC (Compute!'s Gazette SID Collection) folder by
+**CGSC Indexer** (repository and exe: `cgsc-indexer`; not SIDAmp-branded, as it is a separate tool for Chris and
+Peter Weighill). A Windows tool by Chris Kewl (chriskewl.com) that catalogs the CGSC (Compute!'s Gazette SID Collection) folder by
 folder into `index.csv` files whose columns match the SIDAmp `.SAX` tags, for SIDAmp's desktop and phone players.
 Part of the SIDAmp family: `sidamp-cbm` (C64, the reference), `sidamp-android`.
 
@@ -15,6 +16,9 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
 - `catalog.go` reading songs (.MUS text, .SAX sections, pictures), title/artist guessing, CSV, Songlengths.
   `scan.go` folders, rescans (per-song `SIG` of file names/sizes/dates), `folders.csv`.
   `petscii.go` PETSCII to text, tag cleaning, title case. `mb.go` MusicBrainz. `pic.go` Koala/Doodle to PNG.
+- `assets/logo.svg` (+ `logo-32.svg`, `logo-16.svg` simplified for small sizes) is the logo: option B, a
+  5.25" floppy with a catalog label, in the C64 palette. `icon.ico` is built from them (16-256 px) and used
+  for the tray and the window's favicon.
 - `engine.go`, `sidchip.go`, `mixer.go` are a Go port of sidamp-android's `SidplayerEngine.kt`,
   `MusDisassembler.kt`, `SidChip.kt` and the playback parts of `MultiSidMixer.kt`. Keep them in step with the
   Android code; when the two disagree with a real C64, the C64 is right.

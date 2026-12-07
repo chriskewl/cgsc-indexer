@@ -1,6 +1,8 @@
-# cgsc-indexer
+<img src="assets/logo.svg" width="96" alt="CGSC Indexer logo">
 
-**cgsc-indexer** catalogs the [Compute!'s Gazette SID Collection](https://www.c64music.co.uk/) (CGSC) one folder at a time.
+# CGSC Indexer
+
+**CGSC Indexer** (`cgsc-indexer`) catalogs the [Compute!'s Gazette SID Collection](https://www.c64music.co.uk/) (CGSC) one folder at a time.
 It writes an `index.csv` into every folder, with columns that line up with the
 [SIDAmp `.SAX`](https://github.com/chriskewl/sidamp-android/blob/main/docs/SAX-FORMAT.md) song format: title, artist, album, year, genre, composer, lyricist, arranger,
 parts, lyrics, picture and length. It fills in what the songs themselves don't say by looking them up on

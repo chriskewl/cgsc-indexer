@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="CGSC Indexer">
+  <path d="M7 2 H57 A5 5 0 0 1 62 7 V57 A5 5 0 0 1 57 62 H14 L2 50 V7 A5 5 0 0 1 7 2 Z" fill="#352879"/>
+  <rect x="10" y="7" width="44" height="17" rx="2" fill="#F4F2EA"/>
+  <rect x="14" y="11" width="16" height="2.5" rx="1.25" fill="#6C5EB5"/>
+  <rect x="14" y="16" width="12" height="2.5" rx="1.25" fill="#6C5EB5"/>
+  <circle cx="41" cy="19" r="3.2" fill="#352879"/>
+  <rect x="43.4" y="9" width="1.8" height="10" fill="#352879"/>
+  <path d="M45.2 9 Q50 10.5 49 15 Q48 12.5 45.2 12.4 Z" fill="#352879"/>
+  <circle cx="32" cy="38" r="8" fill="#6C5EB5"/>
+  <circle cx="32" cy="38" r="3.2" fill="#352879"/>
+  <rect x="29.5" y="49" width="5" height="11" rx="2.5" fill="#1d2029"/>
+  <circle cx="47" cy="37" r="1.6" fill="#1d2029"/>
+</svg>

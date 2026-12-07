@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>cgsc-indexer</title>
+<title>CGSC Indexer</title>
+<link rel="icon" href="/favicon.ico">
 <style>
   :root {
     --bg: #14161c; --panel: #1c1f27; --panel2: #232733; --line: #2f3442;
@@ -25,7 +26,9 @@
   .app > main { flex: 1; }
   header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
   header h1 { font-size: 16px; margin: 0; letter-spacing: .5px; }
-  header h1 span { color: var(--dim); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  header h1.brand { display: flex; align-items: center; gap: 10px; font-weight: 400; font-size: 17px; }
+  header h1.brand b { font-weight: 700; }
+  header h1 #ver { color: var(--dim); font-weight: 400; font-size: 12px; }
   .path { flex: 1; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .path b { color: var(--text); font-weight: 500; }
   .jobbar { display: none; align-items: center; gap: 12px; padding: 8px 16px; background: var(--panel2); border-bottom: 1px solid var(--line); }
@@ -105,6 +108,14 @@
     .info { grid-template-columns: 1fr; }
     .tags { grid-template-columns: 90px 1fr; }
   }
+  .about { width: 560px; }
+  .abouthead { display: flex; gap: 18px; align-items: center; margin: 6px 0 14px; }
+  .aname { font-size: 24px; margin-bottom: 4px; }
+  .aname b { font-weight: 700; }
+  .about p { line-height: 1.5; margin: 10px 0; }
+  .about a { color: var(--accent); }
+  .about code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .credits { margin: 0; padding-left: 18px; line-height: 1.6; }
   .modal { position: fixed; inset: 0; background: #000a; display: none; align-items: center; justify-content: center; z-index: 20; }
   .modal.on { display: flex; }
   .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; width: 620px; max-height: 80vh; display: flex; flex-direction: column; }
@@ -120,9 +131,10 @@
 <body>
 <div class="app">
   <header>
-    <h1>cgsc-indexer <span id="ver"></span></h1>
+    <h1 class="brand"><img src="/logo.svg" alt="" width="28" height="28"><span><b>CGSC</b> Indexer</span> <span id="ver"></span></h1>
     <div class="path" id="path">No archive chosen</div>
     <button onclick="showLog()">Log</button>
+    <button onclick="openAbout()">About</button>
     <button onclick="openBrowse()">Choose archive…</button>
   </header>
   <div class="jobbar" id="jobbar">
@@ -226,6 +238,38 @@
     <div class="dbody dirs" id="dirs"></div>
     <div class="dfoot"><span class="muted">Pick the top folder of the collection (the one holding the composer folders).</span><span class="sp"></span>
       <button class="primary" onclick="useArchive()">Use this folder</button></div>
+  </div>
+</div>
+
+<div class="modal" id="about">
+  <div class="box about">
+    <div class="dhead"><h2>About</h2><button onclick="closeModal('about')">Close</button></div>
+    <div class="dbody">
+      <div class="abouthead">
+        <img src="/logo.svg" alt="" width="88" height="88">
+        <div>
+          <div class="aname"><b>CGSC</b> Indexer</div>
+          <div class="muted">Version <span id="aboutver"></span></div>
+          <div class="muted">Catalog for the Compute!'s Gazette SID Collection</div>
+        </div>
+      </div>
+      <p>Catalogs the collection folder by folder into <code>index.csv</code> files that match the SIDAmp
+        <code>.SAX</code> tags, fills in song details from MusicBrainz, and plays each song to check it.</p>
+      <p>By <b>Chris Kewl</b> &middot; <a href="https://chriskewl.com" target="_blank" rel="noopener">chriskewl.com</a>
+        &middot; <a href="https://github.com/chriskewl/cgsc-indexer" target="_blank" rel="noopener">Source on GitHub</a></p>
+      <h3>Credits</h3>
+      <ul class="credits">
+        <li>The <a href="https://www.c64music.co.uk/" target="_blank" rel="noopener">Compute's Gazette SID Collection</a> is curated by Peter Weighill.</li>
+        <li>Compute!'s Sidplayer was created by Craig Chamberlain and Harry Bratt.</li>
+        <li>Playback uses SIDAmp's clean-room Sidplayer engine, from
+          <a href="https://github.com/chriskewl/sidamp-android" target="_blank" rel="noopener">SIDAmp for Android</a>.</li>
+        <li>Song details come from <a href="https://musicbrainz.org/" target="_blank" rel="noopener">MusicBrainz</a>
+          (<a href="https://musicbrainz.org/doc/About/Data_License" target="_blank" rel="noopener">data license</a>).</li>
+        <li>Tray icon support: <a href="https://github.com/fyne-io/systray" target="_blank" rel="noopener">fyne.io/systray</a> (Apache 2.0).</li>
+      </ul>
+      <h3>License</h3>
+      <p class="muted">Free software under the GNU General Public License, version 3. No warranty.</p>
+    </div>
   </div>
 </div>
 
@@ -388,7 +432,9 @@ function openSong(i) {
   if (canShow) $("dpic").src = "/api/pic?folder=" + encodeURIComponent(s.FOLDER) + "&file=" + encodeURIComponent(s.PIC);
   $("dpicnote").textContent = s.PIC ? (s.PI == 1 ? "Koala picture" : s.PI == 2 ? "Doodle picture" : "Picture in an unknown format") : "No picture";
   $("qtitle").value = s.Q_TITLE || s.TI || ""; $("qartist").value = s.Q_ARTIST || "";
-  $("tags").innerHTML = TAGS.map(([k, l]) => `<label for="t_${k}">${l}</label><input type="text" id="t_${k}" maxlength="64" value="${esc(s[k])}">`).join("");
+  // "Synced by" is who timed the .WDS lyrics: shown only for songs that have them
+  $("tags").innerHTML = TAGS.filter(([k]) => k !== "SY" || s.LYRICS === "Y")
+    .map(([k, l]) => `<label for="t_${k}">${l}</label><input type="text" id="t_${k}" maxlength="64" value="${esc(s[k])}">`).join("");
   $("cands").innerHTML = "";
   if (keepPlaying) playSong();
   if (s.MATCH === "review" || s.MATCH === "none") searchMB();
@@ -430,7 +476,7 @@ async function useCandidate(id, btn) {
   try {
     const row = await api("/api/apply", {folder: s.FOLDER, file: s.FILE, source: s.SOURCE, id, title: $("qtitle").value, artist: $("qartist").value});
     replaceSong(row);
-    TAGS.forEach(([k]) => $("t_" + k).value = row[k] || "");
+    TAGS.forEach(([k]) => { const el = $("t_" + k); if (el) el.value = row[k] || ""; });
     toast("Tags filled in from MusicBrainz. Check them, then Save and next.");
     btn.textContent = "✓";
     openSongKeepCands();
@@ -444,7 +490,7 @@ function openSongKeepCands() {
 async function saveTags(matchVal, next) {
   const s = view[cur];
   const tags = {Q_TITLE: $("qtitle").value, Q_ARTIST: $("qartist").value};
-  TAGS.forEach(([k]) => tags[k] = $("t_" + k).value);
+  TAGS.forEach(([k]) => { const el = $("t_" + k); if (el) tags[k] = el.value; });
   try {
     const row = await api("/api/save", {folder: s.FOLDER, file: s.FILE, source: s.SOURCE, match: matchVal, tags});
     replaceSong(row);
@@ -475,6 +521,14 @@ async function useArchive() {
   try { await api("/api/archive", {path: $("bpath").value}); closeModal("browse"); checked = new Set(); saveChecked(); await poll(); await loadFolders(); loadSongs(); }
   catch (e) { toast(e.message); }
 }
+// web links open in the default browser, not in this window
+document.addEventListener("click", e => {
+  const a = e.target.closest && e.target.closest('a[href^="http"]');
+  if (!a) return;
+  e.preventDefault();
+  api("/api/openurl", {url: a.href}).catch(() => window.open(a.href, "_blank"));
+});
+function openAbout() { $("aboutver").textContent = state.version || ""; $("about").classList.add("on"); }
 function showLog() { $("logtext").textContent = (state.job && state.job.log || []).join("\n") || "Nothing yet."; $("logm").classList.add("on"); }
 // tell cgsc-indexer when this window closes, so it can quit
 // a live connection that drops when this window closes
@@ -512,7 +566,7 @@ document.addEventListener("keydown", e => {
   if (e.key === " " && cur >= 0 && !e.target.matches("input, select, button")) {
     e.preventDefault(); const a = $("audio"); if (!a.src) playSong(); else if (a.paused) a.play(); else a.pause();
   }
-  if (e.key === "Escape") { closeDrawer(); closeModal("browse"); closeModal("logm"); }
+  if (e.key === "Escape") { closeDrawer(); closeModal("browse"); closeModal("logm"); closeModal("about"); }
   if (e.key === "Enter" && (e.target.id === "qtitle" || e.target.id === "qartist")) searchMB();
   if (e.key === "Enter" && e.target.id === "bpath") browse(e.target.value);
 });

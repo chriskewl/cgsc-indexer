@@ -24,6 +24,11 @@ const Version = "1.0R1"
 //go:embed ui.html
 var uiHTML []byte
 
+//go:embed assets/logo.svg
+var logoSVG []byte
+
+const AppName = "CGSC Indexer"
+
 type Settings struct {
 	Archive string `json:"archive"`
 }
@@ -288,7 +293,31 @@ func safeRel(rel string) (string, error) {
 
 func (a *App) routes() *http.ServeMux {
 	mux := http.NewServeMux()
+	// web links from the About page open in the default browser
+	mux.HandleFunc("/api/openurl", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ URL string }
+		if err := readBody(r, &b); err != nil || !(strings.HasPrefix(b.URL, "https://") || strings.HasPrefix(b.URL, "http://")) {
+			httpErr(w, fmt.Errorf("not a web link"), 400)
+			return
+		}
+		if runtime.GOOS == "windows" {
+			exec.Command("rundll32", "url.dll,FileProtocolHandler", b.URL).Start()
+		}
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/logo.svg", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Write(logoSVG)
+	})
+	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/x-icon")
+		w.Write(trayIcon)
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(uiHTML)
@@ -735,7 +764,7 @@ func openWindow(url, cfgDir string) {
 	case "darwin":
 		exec.Command("open", url).Start()
 	default:
-		fmt.Println("cgsc-indexer is running at", url)
+		fmt.Println(AppName + " is running at", url)
 	}
 }
 

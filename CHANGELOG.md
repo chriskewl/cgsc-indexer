@@ -18,5 +18,8 @@ First release.
 - When MusicBrainz is busy (503) or out of reach, Match waits (5 s, doubling to 1 minute, or as long as
   MusicBrainz asks) and tries the same song again until it answers; Stop still works while it waits.
 - Picking a MusicBrainz match is quick: one request, the top pick fetched ahead, tags shown at once.
+- Named CGSC Indexer, with its own logo (a 5.25" floppy with a catalog label) on the window, taskbar and tray,
+  and an About page with the credits and license.
+- The review screen's "Synced by" field shows only for songs with lyrics (.WDS).
 - Its own window (Edge app mode); closing it closes the program. Tray icon with Open, the address in use, and
   Quit. Starting it again closes a copy already running.
