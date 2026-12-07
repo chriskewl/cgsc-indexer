@@ -33,6 +33,8 @@ First release.
 - The player looks like SIDAmp for Android's: a round Play/Pause with Previous and Next song (which keep
   playing), a C64-yellow seek bar with times, volume and mute, a SID 8580/6581 chip that switches in place, and
   a Mono/Stereo chip. Space plays and pauses.
+- Save button beside Save and Next: saves the tags and stays on the song, with the music still playing.
+  Buttons and labels in title case.
 - Refresh button for the folder list; it also looks again when you come back to the window.
 - Rows written by an older version are refreshed on the next scan, keeping matches and tags. Hand-set tags are
   always kept, and each `index.csv` is backed up before it changes.

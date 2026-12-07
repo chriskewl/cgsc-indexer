@@ -162,7 +162,7 @@
     <div class="path" id="path">No archive chosen</div>
     <button onclick="showLog()">Log</button>
     <button onclick="openAbout()">About</button>
-    <button onclick="openBrowse()">Choose archive…</button>
+    <button onclick="openBrowse()">Choose Archive…</button>
   </header>
   <div class="jobbar" id="jobbar">
     <b id="joblabel"></b>
@@ -183,8 +183,8 @@
         <button class="primary" id="btnMatch" onclick="match()">Match</button>
       </div>
       <div class="tools" style="padding-top:0">
-        <label title="Rebuild every song, not only new or changed ones"><input type="checkbox" id="force"> Rebuild unchanged songs</label>
-        <label title="Look up songs marked review or not found again"><input type="checkbox" id="redo"> Retry unmatched</label>
+        <label title="Rebuild every song, not only new or changed ones"><input type="checkbox" id="force"> Rebuild Unchanged Songs</label>
+        <label title="Look up songs marked review or not found again"><input type="checkbox" id="redo"> Retry Unmatched</label>
       </div>
       <div class="folders">
         <table>
@@ -198,15 +198,15 @@
       <div class="songtools">
         <span class="title" id="songtitle">Songs</span>
         <select id="filter" onchange="renderSongs()">
-          <option value="all">All songs</option>
-          <option value="review">Needs review (no match)</option>
+          <option value="all">All Songs</option>
+          <option value="review">Needs Review (No Match)</option>
           <option value="matched">Matched</option>
-          <option value="pending">Not looked up</option>
+          <option value="pending">Not Looked Up</option>
           <option value="problems">Problems</option>
         </select>
         <input type="text" id="find" placeholder="Find…" oninput="renderSongs()" style="width:200px">
         <span style="flex:1"></span>
-        <button onclick="startReview()" id="btnReview">Review unmatched</button>
+        <button onclick="startReview()" id="btnReview">Review Unmatched</button>
       </div>
       <div class="songs" id="songs"><div class="empty">Choose an archive, tick folders and press Scan.</div></div>
     </section>
@@ -257,10 +257,10 @@
         </span>
       </div>
     </div>
-    <h3>Find it on MusicBrainz</h3>
+    <h3>Find It on MusicBrainz</h3>
     <div class="search">
       <label class="field"><span>Title</span><input type="text" id="qtitle" placeholder="Song title"></label>
-      <label class="field"><span>Artist <em>(optional)</em></span><input type="text" id="qartist" placeholder="Who recorded it"></label>
+      <label class="field"><span>Artist <em>(Optional)</em></span><input type="text" id="qartist" placeholder="Who recorded it"></label>
       <button class="primary" onclick="searchMB()">Search</button>
     </div>
     <div id="cands" style="margin-top:8px"></div>
@@ -268,23 +268,24 @@
     <div class="tags" id="tags"></div>
   </div>
   <div class="dfoot">
-    <button onclick="saveTags('original')" title="An original song: no lookup needed">Original song</button>
-    <button onclick="saveTags('none')" title="Leave as not found">No match</button>
+    <button onclick="saveTags('original')" title="An original song: no lookup needed">Original Song</button>
+    <button onclick="saveTags('none')" title="Leave as not found">No Match</button>
     <span class="sp"></span>
-    <button class="primary" onclick="saveTags('manual', true)">Save and next</button>
+    <button onclick="saveTags('manual', false)" title="Save the tags and stay on this song">Save</button>
+    <button class="primary" onclick="saveTags('manual', true)">Save and Next</button>
   </div>
 </div>
 
 <div class="modal" id="browse">
   <div class="box">
-    <div class="dhead"><h2>Choose the archive folder</h2><button onclick="closeModal('browse')">Cancel</button></div>
+    <div class="dhead"><h2>Choose the Archive Folder</h2><button onclick="closeModal('browse')">Cancel</button></div>
     <div style="padding:10px 16px;display:flex;gap:8px">
       <input type="text" id="bpath" style="flex:1" placeholder="e.g. D:\CGSC">
       <button onclick="browse(document.getElementById('bpath').value)">Go</button>
     </div>
     <div class="dbody dirs" id="dirs"></div>
     <div class="dfoot"><span class="muted">Pick the top folder of the collection (the one holding the composer folders).</span><span class="sp"></span>
-      <button class="primary" onclick="useArchive()">Use this folder</button></div>
+      <button class="primary" onclick="useArchive()">Use This Folder</button></div>
   </div>
 </div>
 
@@ -330,7 +331,7 @@
 
 <script>
 const TAGS = [["TI","Title"],["AR","Artist"],["AL","Album"],["YR","Year"],["GN","Genre"],["CO","Composer"],
-  ["LY","Lyricist"],["AN","Arranger"],["TK","Track"],["BP","BPM"],["RD","Released"],["SY","Synced by"]];
+  ["LY","Lyricist"],["AN","Arranger"],["TK","Track"],["BP","BPM"],["RD","Released"],["SY","Synced By"]];
 let state = {}, folders = [], checked = new Set(), shown = [], songs = [], view = [], cur = -1, wasRunning = false;
 
 const $ = id => document.getElementById(id);
@@ -381,7 +382,7 @@ async function loadFolders() {
 function renderFolders() {
   $("folders").innerHTML = folders.map(f => {
     const depth = f.folder === "." ? 0 : f.folder.split("/").length - 1;
-    const name = f.folder === "." ? "(top folder)" : f.folder.split("/").pop().replace(/_/g, " ");
+    const name = f.folder === "." ? "(Top Folder)" : f.folder.split("/").pop().replace(/_/g, " ");
     const chg = !f.indexed ? '<span class="chg">new</span>' : f.changed ? '<span class="chg">' + f.changed + '</span>' : '<span class="muted">–</span>';
     return `<tr data-f="${esc(f.folder)}" class="${checked.has(f.folder) ? "sel" : ""}">
       <td><input type="checkbox" ${checked.has(f.folder) ? "checked" : ""} data-c="${esc(f.folder)}"></td>
@@ -435,8 +436,8 @@ function filtered() {
     return true;
   });
 }
-function renderSongs() {
-  view = filtered();
+function renderSongs(keepView) {
+  if (!keepView) view = filtered();
   if (!songs.length) { $("songs").innerHTML = '<div class="empty">' + (checked.size ? "Not scanned yet. Press Scan." : "Tick a folder to see its songs.") + "</div>"; return; }
   if (!view.length) { $("songs").innerHTML = '<div class="empty">No songs match.</div>'; return; }
   const multi = checked.size > 1;
@@ -622,7 +623,7 @@ async function useCandidate(id, btn) {
     const row = await api("/api/apply", {folder: s.FOLDER, file: s.FILE, source: s.SOURCE, id, title: $("qtitle").value, artist: $("qartist").value});
     replaceSong(row);
     TAGS.forEach(([k]) => { const el = $("t_" + k); if (el) el.value = row[k] || ""; });
-    toast("Tags filled in from MusicBrainz. Check them, then Save and next.");
+    toast("Tags filled in from MusicBrainz. Check them, then Save or Save and Next.");
     btn.textContent = "✓";
     openSongKeepCands();
   } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = "Use"; }
@@ -641,6 +642,14 @@ async function saveTags(matchVal, next) {
     replaceSong(row);
     toast("Saved " + (row.TI || row.FILE));
     loadFolders();
+    if (!next && matchVal === "manual") {
+      // Save: stay on this song, music and all; the list catches up when you move on
+      renderSongs(true);
+      const pill = $("dfacts").querySelector(".pill");
+      if (pill) { pill.className = "pill m-" + row.MATCH; pill.textContent = row.MATCH; }
+      $("dtitle").textContent = row.TI || row.FILE;
+      return;
+    }
     const filter = $("filter").value;
     renderSongs();
     if (filter === "review") {
