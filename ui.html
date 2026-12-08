@@ -233,6 +233,7 @@
           <option value="problems">Problems</option>
         </select>
         <input type="text" id="find" placeholder="Find…" oninput="renderSongs()" style="width:200px">
+        <span class="muted" id="songcount"></span>
         <span style="flex:1"></span>
         <button onclick="startReview()" id="btnReview">Review Unmatched</button>
       </div>
@@ -519,8 +520,17 @@ function filtered() {
     return true;
   });
 }
+function songCount() {
+  const notScanned = folders.filter(f => checked.has(f.folder) && !f.indexed).length;
+  const parts = [];
+  if (songs.length) parts.push(view.length === songs.length ? songs.length + (songs.length === 1 ? " song" : " songs")
+    : "Showing " + view.length + " of " + songs.length + " songs" + ($("find").value ? ' (Find: "' + $("find").value + '")' : ""));
+  if (notScanned) parts.push(notScanned + (notScanned === 1 ? " ticked folder isn't" : " ticked folders aren't") + " scanned yet");
+  $("songcount").textContent = parts.join(" · ");
+}
 function renderSongs(keepView) {
   if (!keepView) view = filtered();
+  songCount();
   if (!songs.length) { $("songs").innerHTML = '<div class="empty">' + (checked.size ? "Not scanned yet. Press Scan." : "Tick a folder to see its songs.") + "</div>"; return; }
   if (!view.length) { $("songs").innerHTML = '<div class="empty">No songs match.</div>'; return; }
   const multi = checked.size > 1;
