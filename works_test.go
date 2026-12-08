@@ -1,0 +1,138 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func fakeMB(t *testing.T, routes map[string]string) *MB {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/ws/2")
+		for k, v := range routes {
+			if p == k {
+				w.Write([]byte(v))
+				return
+			}
+		}
+		w.Write([]byte(`{"recordings":[],"works":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	m := newMB(filepath.Join(t.TempDir(), "c.json"))
+	m.Server = srv.URL
+	m.canaryAt = timeNowForTest()
+	return m
+}
+
+func TestOriginalBeatsCompilation(t *testing.T) {
+	recs := []mbRecording{
+		{ID: "comp", Score: 100, Title: "Yesterday", FirstReleaseDate: "1966-12-09",
+			ArtistCredit: []mbArtistCredit{{Name: "The Beatles"}},
+			Releases: []mbRelease{{Status: "Official", Date: "1966-12-09", ReleaseGroup: rg("Album", "Compilation")}}},
+		{ID: "live", Score: 100, Title: "Yesterday", Disambiguation: "live, 1965-08-01", FirstReleaseDate: "1965-08-01",
+			ArtistCredit: []mbArtistCredit{{Name: "The Beatles"}},
+			Releases: []mbRelease{{Status: "Official", Date: "1996", ReleaseGroup: rg("Album", "Live")}}},
+		{ID: "orig", Score: 97, Title: "Yesterday", FirstReleaseDate: "1965-08-06",
+			ArtistCredit: []mbArtistCredit{{Name: "The Beatles"}},
+			Releases: []mbRelease{{Status: "Official", Title: "1", Date: "2000-11-13", ReleaseGroup: rg("Album", "Compilation")},
+				{Status: "Official", Title: "Help!", Date: "1965-08-06", ReleaseGroup: rg("Album")}}},
+		{ID: "cover", Score: 100, Title: "Yesterday", FirstReleaseDate: "1965-01-01",
+			ArtistCredit: []mbArtistCredit{{Name: "Someone Else"}}},
+	}
+	got := rankCandidates(recs, "Yesterday", "The Beatles")
+	if got[0].ID != "orig" {
+		t.Fatalf("first is %s, want the original", got[0].ID)
+	}
+	if a, _ := bestAlbum(got[0].Releases); a.Title != "Help!" {
+		t.Fatalf("album %q, want Help!", a.Title)
+	}
+	if originality(recs[1]) != 0 || originality(mbRecording{Title: "Live and Let Die"}) != 1 {
+		t.Fatal("live detection")
+	}
+}
+
+func rg(primary string, secondary ...string) struct {
+	ID             string   `json:"id"`
+	PrimaryType    string   `json:"primary-type"`
+	SecondaryTypes []string `json:"secondary-types"`
+} {
+	var r struct {
+		ID             string   `json:"id"`
+		PrimaryType    string   `json:"primary-type"`
+		SecondaryTypes []string `json:"secondary-types"`
+	}
+	r.PrimaryType, r.SecondaryTypes = primary, secondary
+	return r
+}
+
+func TestClassicalUsesTheWork(t *testing.T) {
+	m := fakeMB(t, map[string]string{
+		"/work": `{"works":[{"id":"w1","score":100,"title":"Bagatelle in A minor, WoO 59 “Für Elise”","type":"Bagatelle",
+			"relations":[{"type":"composer","direction":"backward","artist":{"id":"lvb","name":"Ludwig van Beethoven"}}]}]}`,
+		"/work/w1": `{"id":"w1","title":"Bagatelle in A minor, WoO 59 “Für Elise”",
+			"relations":[{"type":"composer","direction":"backward","begin":"1810-04-27","artist":{"id":"lvb","name":"Ludwig van Beethoven"}}]}`,
+		"/artist/lvb": `{"id":"lvb","name":"Ludwig van Beethoven","life-span":{"begin":"1770-12-17"},"genres":[]}`,
+		"/recording": `{"recordings":[{"id":"r1","score":100,"title":"Für Elise","first-release-date":"1999","artist-credit":[{"name":"Ludwig van Beethoven"}],
+			"releases":[{"status":"Official","date":"1999","title":"Classics for Relaxing","release-group":{"primary-type":"Album","secondary-types":["Compilation"]}}]}]}`,
+	})
+	r := Row{"Q_TITLE": "Fur Elise", "Q_ARTIST": "Beethoven"}
+	if err := m.MatchRow(r, false); err != nil {
+		t.Fatal(err)
+	}
+	if r["MATCH"] != MatchAuto || r["MB_TYPE"] != "work" || r["MB_ID"] != "w1" {
+		t.Fatalf("got %v", r)
+	}
+	if r["AR"] != "Ludwig van Beethoven" || r["YR"] != "1810" || r["GN"] != "Classical" || !strings.HasPrefix(r["AL"], "Bagatelle in A minor, WoO 59") {
+		t.Fatalf("tags %q %q %q %q", r["AR"], r["YR"], r["GN"], r["AL"])
+	}
+}
+
+func TestPopSongSkipsTheWork(t *testing.T) {
+	m := fakeMB(t, map[string]string{
+		"/work": `{"works":[{"id":"w2","score":100,"title":"Yesterday",
+			"relations":[{"type":"composer","artist":{"id":"pm","name":"Paul McCartney"}}]}]}`,
+		"/artist/pm": `{"id":"pm","life-span":{"begin":"1942-06-18"}}`,
+	})
+	r := Row{"Q_TITLE": "Yesterday", "Q_ARTIST": "Paul McCartney"}
+	if err := m.MatchRow(r, false); err != nil {
+		t.Fatal(err)
+	}
+	if r["MB_TYPE"] == "work" {
+		t.Fatal("a 1965 song should be matched to its recording")
+	}
+}
+
+func TestMovementGetsItsSymphony(t *testing.T) {
+	m := fakeMB(t, map[string]string{
+		"/work/mv": `{"id":"mv","title":"Symphony no. 9 in D minor, op. 125: IV. Presto",
+			"relations":[{"type":"composer","artist":{"id":"lvb","name":"Ludwig van Beethoven"}},
+			{"type":"parts","direction":"backward","work":{"id":"sym","title":"Symphony no. 9 in D minor, op. 125"}}]}`,
+		"/work/sym": `{"id":"sym","title":"Symphony no. 9 in D minor, op. 125",
+			"relations":[{"type":"composer","begin":"1822","end":"1824","artist":{"id":"lvb","name":"Ludwig van Beethoven"}}]}`,
+		"/artist/lvb": `{"life-span":{"begin":"1770"},"genres":[{"name":"classical","count":5}]}`,
+	})
+	d, err := m.WorkDetails("mv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.AL != "Symphony no. 9 in D minor, op. 125" || d.YR != "1822" || d.GN != "Classical" {
+		t.Fatalf("%+v", d)
+	}
+}
+
+func TestTraditional(t *testing.T) {
+	m := fakeMB(t, map[string]string{
+		"/work": `{"works":[{"id":"g","score":95,"title":"Greensleeves",
+			"relations":[{"type":"composer","artist":{"id":"trad","name":"[traditional]"}}]}]}`,
+		"/work/g": `{"id":"g","title":"Greensleeves","relations":[{"type":"composer","artist":{"id":"trad","name":"[traditional]"}}]}`,
+	})
+	r := Row{"Q_TITLE": "Greensleeves", "Q_ARTIST": "Traditional"}
+	if err := m.MatchRow(r, false); err != nil {
+		t.Fatal(err)
+	}
+	if r["MB_TYPE"] != "work" || r["AR"] != "Traditional" {
+		t.Fatalf("%v", r)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -399,7 +400,7 @@ func (m *MB) search(title, artist string, fresh bool) ([]mbRecording, error) {
 	if artist != "" {
 		q += " AND artist:" + luceneQuote(artist)
 	}
-	body, err := m.fetchCached("/recording", url.Values{"query": {q}, "limit": {"15"}}, fresh)
+	body, err := m.fetchCached("/recording", url.Values{"query": {q}, "limit": {m.searchLimit()}}, fresh)
 	if err != nil {
 		return nil, err
 	}
@@ -412,15 +413,46 @@ func (m *MB) search(title, artist string, fresh bool) ([]mbRecording, error) {
 	return res.Recordings, nil
 }
 
-// bestAlbum picks the earliest official album, else the earliest release.
+// searchLimit is how many recordings a search asks for: the original version
+// can sit far down a list of compilations, so ask for plenty (100 from your own
+// server, where it costs nothing; 50 from MusicBrainz.org, still one request).
+func (m *MB) searchLimit() string {
+	if own, _ := m.ownServer(); own != "" {
+		return "100"
+	}
+	return "50"
+}
+
+// studioRelease tells whether a release is an official album, single or EP of
+// its own (not a compilation, live album, soundtrack, remix album...).
+func studioRelease(r mbRelease) bool {
+	if r.Status != "Official" && r.Status != "" {
+		return false
+	}
+	switch r.ReleaseGroup.PrimaryType {
+	case "Album", "Single", "EP":
+		return len(r.ReleaseGroup.SecondaryTypes) == 0
+	}
+	return false
+}
+
+// bestAlbum picks the earliest official album of its own, else the earliest
+// official single or EP, else the earliest official release that isn't a
+// compilation or live, else the earliest official release, else the earliest.
 func bestAlbum(rs []mbRelease) (mbRelease, bool) {
-	var albums, official, any []mbRelease
+	var albums, studio, plain, official, any []mbRelease
 	for _, r := range rs {
 		any = append(any, r)
 		if r.Status == "Official" || r.Status == "" {
 			official = append(official, r)
-			if r.ReleaseGroup.PrimaryType == "Album" && len(r.ReleaseGroup.SecondaryTypes) == 0 {
-				albums = append(albums, r)
+			if studioRelease(r) {
+				studio = append(studio, r)
+				if r.ReleaseGroup.PrimaryType == "Album" {
+					albums = append(albums, r)
+				}
+			}
+			if !hasType(r, "Compilation") && !hasType(r, "Live") {
+				plain = append(plain, r)
 			}
 		}
 	}
@@ -441,6 +473,12 @@ func bestAlbum(rs []mbRelease) (mbRelease, bool) {
 		return l[0], true
 	}
 	if r, ok := pick(albums); ok {
+		return r, true
+	}
+	if r, ok := pick(studio); ok {
+		return r, true
+	}
+	if r, ok := pick(plain); ok {
 		return r, true
 	}
 	if r, ok := pick(official); ok {
@@ -502,36 +540,109 @@ func artistMatches(want, got string) bool {
 		(len(w) >= 5 && strings.Contains(g, w)) || (len(g) >= 5 && strings.Contains(w, g))
 }
 
-// rankCandidates puts likely recordings first: matching title and artist,
-// then score, then earliest release.
+func hasType(r mbRelease, t string) bool {
+	for _, x := range r.ReleaseGroup.SecondaryTypes {
+		if strings.EqualFold(x, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// reNotOriginal finds the words MusicBrainz uses (in a recording's title or
+// disambiguation) for versions that aren't the original studio recording.
+var reNotOriginal = regexp.MustCompile(`(?i)\b(live|demo|remix|karaoke|instrumental|acoustic|re-?record(ed|ing)?|rehearsal|session|take \d+|unplugged|cover|tribute|medley|a cappella|in the style of|originally performed)\b`)
+
+// originality rates how likely a recording is the original studio version:
+// 2 = it came out on an album, single or EP of its own and isn't marked
+// live/demo/remix/..., 1 = it's only on compilations or other releases,
+// 0 = it's marked as a live, demo, remix, karaoke... version, or only on
+// live albums and bootlegs.
+func originality(r mbRecording) int {
+	if reNotOriginal.MatchString(r.Disambiguation) || reNotOriginal.MatchString(stripParts(r.Title)) {
+		return 0
+	}
+	studio, liveOnly := false, len(r.Releases) > 0
+	for _, rel := range r.Releases {
+		if studioRelease(rel) {
+			studio = true
+		}
+		if !hasType(rel, "Live") && rel.Status != "Bootleg" {
+			liveOnly = false
+		}
+	}
+	switch {
+	case liveOnly:
+		return 0
+	case studio:
+		return 2
+	}
+	return 1
+}
+
+// stripParts keeps only the bracketed parts of a title ("Song (live)" ->
+// "(live)"), so a song called "Live and Let Die" isn't taken for a live one.
+func stripParts(t string) string {
+	var b strings.Builder
+	depth := 0
+	for _, c := range t {
+		switch c {
+		case '(', '[':
+			depth++
+		case ')', ']':
+			if depth > 0 {
+				depth--
+			}
+		}
+		if depth > 0 {
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+// rankCandidates puts the likely original recording first. Recordings whose
+// title and artist agree with the song come first; among those, the original
+// studio version (originality), then the earliest first release, then
+// MusicBrainz's score. A score of 100 only says the words matched, and a
+// compilation matches as well as the original does.
 func rankCandidates(recs []mbRecording, title, artist string) []mbRecording {
 	type sc struct {
-		r mbRecording
-		v int
+		r          mbRecording
+		agree, org int
 	}
 	var l []sc
 	for _, r := range recs {
-		v := r.Score
+		a := 0
 		if titleMatches(title, r.Title) {
-			v += 100
+			a += 2
 		}
 		if artistMatches(artist, creditName(r.ArtistCredit)) {
-			v += 100
+			a++
 		}
-		l = append(l, sc{r, v})
+		l = append(l, sc{r, a, originality(r)})
 	}
 	sort.SliceStable(l, func(i, j int) bool {
-		if l[i].v != l[j].v {
-			return l[i].v > l[j].v
+		if l[i].agree != l[j].agree {
+			return l[i].agree > l[j].agree
+		}
+		if l[i].org != l[j].org {
+			return l[i].org > l[j].org
 		}
 		di, dj := l[i].r.FirstReleaseDate, l[j].r.FirstReleaseDate
-		if di == "" {
-			return false
+		if di != dj {
+			if di == "" {
+				return false
+			}
+			if dj == "" {
+				return true
+			}
+			// compare years only: a few days' difference is the same release
+			if di[:min(4, len(di))] != dj[:min(4, len(dj))] {
+				return di < dj
+			}
 		}
-		if dj == "" {
-			return true
-		}
-		return di < dj
+		return l[i].r.Score > l[j].r.Score
 	})
 	out := make([]mbRecording, len(l))
 	for i := range l {
@@ -673,6 +784,29 @@ func (m *MB) MatchRow(r Row, fresh bool) error {
 		r["MATCH"] = MatchNone
 		return nil
 	}
+	// a piece written before records (classical, traditional): the
+	// composition is the song, not any one of its thousands of recordings
+	if artist != "" {
+		w, err := m.findWork(title, artist, fresh)
+		if err != nil {
+			return err
+		}
+		if w != nil {
+			r["MB_ID"], r["MB_TYPE"], r["MB_SCORE"] = w.ID, "work", fmt.Sprint(w.Score)
+			if w.Score < m.minScore() {
+				r["MATCH"] = MatchReview
+				return nil
+			}
+			d, err := m.WorkDetails(w.ID)
+			if err != nil {
+				return err
+			}
+			applyDetails(r, d)
+			r["MATCH"] = MatchAuto
+			return nil
+		}
+	}
+	r["MB_TYPE"] = "recording"
 	recs, err := m.search(title, artist, fresh)
 	if err != nil {
 		return err
@@ -685,7 +819,7 @@ func (m *MB) MatchRow(r Row, fresh bool) error {
 	}
 	if len(recs) == 0 {
 		r["MATCH"] = MatchNone
-		r["MB_ID"], r["MB_SCORE"] = "", ""
+		r["MB_ID"], r["MB_TYPE"], r["MB_SCORE"] = "", "", ""
 		return nil
 	}
 	recs = rankCandidates(recs, title, artist)
@@ -707,6 +841,20 @@ func (m *MB) MatchRow(r Row, fresh bool) error {
 
 // Candidates returns ranked candidates for the review screen.
 func (m *MB) Candidates(title, artist string) ([]Candidate, error) {
+	var out []Candidate
+	if artist != "" { // compositions from before records come first
+		works, err := m.findWorks(title, artist, false, 3)
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range works {
+			c := Candidate{ID: "work:" + w.ID, Score: w.Score, Title: w.Title, Note: "composition"}
+			if d, err := m.WorkDetails(w.ID); err == nil {
+				c.Artist, c.Year, c.Album = d.AR, d.YR, d.AL
+			}
+			out = append(out, c)
+		}
+	}
 	recs, err := m.Search(title, artist)
 	if err != nil {
 		return nil, err
@@ -717,9 +865,17 @@ func (m *MB) Candidates(title, artist string) ([]Candidate, error) {
 		}
 	}
 	recs = rankCandidates(recs, title, artist)
-	var out []Candidate
 	for _, r := range recs {
-		out = append(out, toCandidate(r))
+		c := toCandidate(r)
+		if c.Note == "" {
+			switch {
+			case originality(r) == 0:
+				c.Note = "live or other version"
+			case originality(r) == 1:
+				c.Note = "compilations only"
+			}
+		}
+		out = append(out, c)
 	}
 	return out, nil
 }
@@ -728,7 +884,11 @@ func (m *MB) Candidates(title, artist string) ([]Candidate, error) {
 // later is instant (the answers land in the cache).
 func (m *MB) Prefetch(recID string) {
 	go func() {
-		m.Details(recID, nil)
+		if id, ok := strings.CutPrefix(recID, "work:"); ok {
+			m.WorkDetails(id)
+		} else {
+			m.Details(recID, nil)
+		}
 		m.save()
 	}()
 }
@@ -740,4 +900,265 @@ func (m *MB) minScore() int {
 		return 90
 	}
 	return m.MinScore
+}
+
+// ---------------------------------------------------------------- works
+
+// Classical pieces, folk songs and carols were written long before anyone
+// recorded them, so no recording is "the original": MusicBrainz lists
+// thousands, all scoring 100. For those the song is the work (the
+// composition): the artist is its composer, the year the year it was
+// written, and the album its catalog name ("Bagatelle in A minor, WoO 59")
+// or the larger work it belongs to ("Symphony No. 9 in D minor, op. 125").
+
+type mbWorkRel struct {
+	Type      string `json:"type"`
+	Direction string `json:"direction"`
+	Begin     string `json:"begin"`
+	End       string `json:"end"`
+	Artist    *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"artist"`
+	Work *struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+	} `json:"work"`
+}
+
+type mbWork struct {
+	ID             string      `json:"id"`
+	Score          int         `json:"score"`
+	Title          string      `json:"title"`
+	Type           string      `json:"type"`
+	Disambiguation string      `json:"disambiguation"`
+	Relations      []mbWorkRel `json:"relations"`
+}
+
+// recordsBegan: a composer born before this year wrote the piece before it
+// could have been recorded by its first performers.
+const recordsBegan = 1870
+
+func (m *MB) searchWorks(title, artist string, fresh bool) ([]mbWork, error) {
+	q := "work:" + luceneQuote(title) + " AND artist:" + luceneQuote(artist)
+	body, err := m.fetchCached("/work", url.Values{"query": {q}, "limit": {"25"}}, fresh)
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Works []mbWork `json:"works"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		return nil, err
+	}
+	return res.Works, nil
+}
+
+func (m *MB) lookupWork(id string) (mbWork, error) {
+	var w mbWork
+	body, err := m.get("/work/"+id, url.Values{"inc": {"artist-rels+work-rels"}})
+	if err != nil {
+		return w, err
+	}
+	err = json.Unmarshal(body, &w)
+	return w, err
+}
+
+// writers returns a work's composers (else its writers) and lyricists.
+func writers(w mbWork) (comp, lyr []mbWorkRel) {
+	var writ []mbWorkRel
+	for _, r := range w.Relations {
+		if r.Artist == nil {
+			continue
+		}
+		switch r.Type {
+		case "composer":
+			comp = append(comp, r)
+		case "lyricist", "librettist":
+			lyr = append(lyr, r)
+		case "writer":
+			writ = append(writ, r)
+		}
+	}
+	if len(comp) == 0 {
+		comp = writ
+	}
+	return comp, lyr
+}
+
+// workTitleMatches also accepts a song title inside the work's catalog name:
+// "Fur Elise" in "Bagatelle in A minor, WoO 59 "Fur Elise"".
+func workTitleMatches(want, got string) bool {
+	if titleMatches(want, got) {
+		return true
+	}
+	w := stripTitle(want)
+	return len(w) >= 5 && strings.Contains(norm(got), w)
+}
+
+// artistName turns MusicBrainz's special artists ("[traditional]",
+// "[anonymous]") into plain words.
+func artistName(n string) string {
+	if strings.HasPrefix(n, "[") && strings.HasSuffix(n, "]") {
+		return titleCase(strings.ToUpper(strings.Trim(n, "[]")))
+	}
+	return n
+}
+
+type mbArtist struct {
+	Genres   []mbGenre `json:"genres"`
+	LifeSpan struct {
+		Begin string `json:"begin"`
+	} `json:"life-span"`
+}
+
+func (m *MB) artist(id string) (mbArtist, error) {
+	var a mbArtist
+	body, err := m.get("/artist/"+id, url.Values{"inc": {"genres"}})
+	if err != nil {
+		return a, err
+	}
+	err = json.Unmarshal(body, &a)
+	return a, err
+}
+
+// beforeRecords tells whether a composer's music predates recording:
+// "[traditional]" and "[anonymous]", or someone born before 1870.
+func (m *MB) beforeRecords(c mbWorkRel) (bool, error) {
+	if c.Artist == nil {
+		return false, nil
+	}
+	if strings.HasPrefix(c.Artist.Name, "[") {
+		n := strings.ToLower(c.Artist.Name)
+		return n == "[traditional]" || n == "[anonymous]" || n == "[unknown]", nil
+	}
+	a, err := m.artist(c.Artist.ID)
+	if err != nil {
+		return false, err
+	}
+	y, _ := strconv.Atoi(a.LifeSpan.Begin[:min(4, len(a.LifeSpan.Begin))])
+	return y > 0 && y < recordsBegan, nil
+}
+
+// findWorks returns up to max works whose title holds the song's and whose
+// composer (or lyricist) is the song's artist, and whose composer's music
+// predates records. Pop songs fall through to the recording search.
+func (m *MB) findWorks(title, artist string, fresh bool, max int) ([]mbWork, error) {
+	works, err := m.searchWorks(title, artist, fresh)
+	if err != nil {
+		return nil, err
+	}
+	var out []mbWork
+	looked := 0
+	for _, w := range works {
+		if len(out) >= max || looked >= 8 {
+			break
+		}
+		if !workTitleMatches(title, w.Title) {
+			continue
+		}
+		comp, lyr := writers(w)
+		if len(comp) == 0 { // search answers can leave the credits out
+			looked++
+			full, err := m.lookupWork(w.ID)
+			if err != nil {
+				return nil, err
+			}
+			full.Score = w.Score
+			w = full
+			comp, lyr = writers(w)
+		}
+		var who *mbWorkRel
+		for _, c := range append(comp, lyr...) {
+			if c.Artist != nil && artistMatches(artist, artistName(c.Artist.Name)) {
+				c := c
+				who = &c
+				break
+			}
+		}
+		if who == nil {
+			continue
+		}
+		old := false
+		for _, c := range comp {
+			if ok, err := m.beforeRecords(c); err != nil {
+				return nil, err
+			} else if ok {
+				old = true
+			}
+		}
+		if old {
+			out = append(out, w)
+		}
+	}
+	return out, nil
+}
+
+// findWork is the best work for a song, or nil if it isn't one from before
+// records.
+func (m *MB) findWork(title, artist string, fresh bool) (*mbWork, error) {
+	l, err := m.findWorks(title, artist, fresh, 1)
+	if err != nil || len(l) == 0 {
+		return nil, err
+	}
+	return &l[0], nil
+}
+
+// WorkDetails fills the tags from a work: artist and composer = its composer,
+// lyricist, year = when it was written (from the composer credit, or the
+// larger work's), album = the larger work it's part of, else its own catalog
+// name, genre = the composer's (Classical if MusicBrainz has none for a
+// composer born before 1870).
+func (m *MB) WorkDetails(id string) (Details, error) {
+	var d Details
+	w, err := m.lookupWork(id)
+	if err != nil {
+		return d, err
+	}
+	comp, lyr := writers(w)
+	var cn, ln []string
+	for _, c := range comp {
+		cn = appendUnique(cn, artistName(c.Artist.Name))
+		if d.YR == "" && len(c.Begin) >= 4 {
+			d.YR = c.Begin[:4]
+		}
+	}
+	for _, c := range lyr {
+		ln = appendUnique(ln, artistName(c.Artist.Name))
+	}
+	d.AR = strings.Join(cn, ", ")
+	d.CO = d.AR
+	d.LY = strings.Join(ln, ", ")
+	d.AL = w.Title
+	for _, r := range w.Relations {
+		if r.Type == "parts" && r.Direction == "backward" && r.Work != nil {
+			d.AL = r.Work.Title
+			if d.YR == "" {
+				if p, err := m.lookupWork(r.Work.ID); err == nil {
+					pc, _ := writers(p)
+					for _, c := range pc {
+						if len(c.Begin) >= 4 {
+							d.YR = c.Begin[:4]
+							break
+						}
+					}
+				}
+			}
+			break
+		}
+	}
+	for _, c := range comp {
+		if c.Artist == nil || strings.HasPrefix(c.Artist.Name, "[") {
+			continue
+		}
+		if a, err := m.artist(c.Artist.ID); err == nil {
+			d.GN = topGenre(a.Genres)
+			y, _ := strconv.Atoi(a.LifeSpan.Begin[:min(4, len(a.LifeSpan.Begin))])
+			if d.GN == "" && y > 0 && y < recordsBegan {
+				d.GN = "Classical"
+			}
+		}
+		break
+	}
+	return d, nil
 }

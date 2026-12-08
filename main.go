@@ -177,7 +177,10 @@ type todo struct {
 	folder, file, source string
 }
 
-func (a *App) matchJob(folders []string, redo bool) func(ctx context.Context) {
+// matchJob looks songs up: pending ones, and with redo those marked review or
+// none, and with redoAuto those matched automatically before (they change
+// only if the new lookup is automatic too; manual and original never change).
+func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.Context) {
 	return func(ctx context.Context) {
 		root := a.root()
 		var list []todo
@@ -190,7 +193,7 @@ func (a *App) matchJob(folders []string, redo bool) func(ctx context.Context) {
 			}
 			for _, r := range rows {
 				m := r["MATCH"]
-				if m == "" || m == MatchPending || (redo && (m == MatchReview || m == MatchNone)) {
+				if m == "" || m == MatchPending || (redo && (m == MatchReview || m == MatchNone)) || (redoAuto && m == MatchAuto) {
 					list = append(list, todo{f, r["FILE"], r["SOURCE"]})
 				}
 			}
@@ -221,7 +224,11 @@ func (a *App) matchJob(folders []string, redo bool) func(ctx context.Context) {
 			for k, v := range row {
 				work[k] = v
 			}
-			retry := work["MATCH"] == MatchReview || work["MATCH"] == MatchNone
+			wasAuto := work["MATCH"] == MatchAuto
+			retry := wasAuto || work["MATCH"] == MatchReview || work["MATCH"] == MatchNone
+			if wasAuto { // the old match's album, year and genre make way for the new one's
+				work["AL"], work["YR"], work["GN"] = "", "", ""
+			}
 			err := a.mb.MatchRow(work, retry)
 			// MusicBrainz busy (503) or out of reach: pause on this song and ask
 			// again, for as long as it takes (Stop still works)
@@ -265,6 +272,13 @@ func (a *App) matchJob(folders []string, redo bool) func(ctx context.Context) {
 				continue
 			}
 			fails = 0
+			if wasAuto && work["MATCH"] != MatchAuto {
+				counts["kept"]++ // nothing better found: the earlier match stays
+				continue
+			}
+			if wasAuto && work["MB_ID"] != row["MB_ID"] {
+				counts["changed"]++
+			}
 			counts[work["MATCH"]]++
 			a.dataMu.Lock()
 			updateRow(root, t.folder, t.file, t.source, func(r Row) {
@@ -282,6 +296,9 @@ func (a *App) matchJob(folders []string, redo bool) func(ctx context.Context) {
 		writeFolders(root)
 		a.dataMu.Unlock()
 		a.logf("Lookups finished: %d matched, %d to review, %d not found.", counts[MatchAuto], counts[MatchReview], counts[MatchNone])
+		if redoAuto {
+			a.logf("Automatic matches redone: %d now point to a different recording or composition; %d kept as they were (the new lookup wasn't sure).", counts["changed"], counts["kept"])
+		}
 	}
 }
 
@@ -578,6 +595,7 @@ func (a *App) routes() *http.ServeMux {
 		var b struct {
 			Folders []string
 			Redo    bool
+			Auto    bool
 		}
 		if err := readBody(r, &b); err != nil || len(b.Folders) == 0 {
 			httpErr(w, fmt.Errorf("no folders chosen"), 400)
@@ -591,7 +609,7 @@ func (a *App) routes() *http.ServeMux {
 			}
 			b.Folders[i] = s
 		}
-		if err := a.startJob("MusicBrainz lookup", a.matchJob(b.Folders, b.Redo)); err != nil {
+		if err := a.startJob("MusicBrainz lookup", a.matchJob(b.Folders, b.Redo, b.Auto)); err != nil {
 			httpErr(w, err, 409)
 			return
 		}
@@ -663,10 +681,17 @@ func (a *App) routes() *http.ServeMux {
 			httpErr(w, err, 400)
 			return
 		}
-		d, err := a.mb.Details(b.ID, nil)
+		id, isWork := strings.CutPrefix(b.ID, "work:")
+		details := func() (Details, error) {
+			if isWork {
+				return a.mb.WorkDetails(id)
+			}
+			return a.mb.Details(id, nil)
+		}
+		d, err := details()
 		if ue, busy := isUnavailable(err); busy {
 			time.Sleep(max(3*time.Second, min(ue.retryAfter, 10*time.Second)))
-			d, err = a.mb.Details(b.ID, nil)
+			d, err = details()
 		}
 		if _, busy := isUnavailable(err); busy {
 			err = fmt.Errorf("%v. Try again in a moment", err)
@@ -679,9 +704,13 @@ func (a *App) routes() *http.ServeMux {
 		a.dataMu.Lock()
 		defer a.dataMu.Unlock()
 		row, err := updateRow(a.root(), rel, b.File, b.Source, func(r Row) {
+			r["AL"], r["YR"], r["GN"] = "", "", "" // from MusicBrainz only: the new pick's replace them
 			applyDetails(r, d)
 			r["MATCH"] = MatchManual
-			r["MB_ID"] = b.ID
+			r["MB_ID"], r["MB_TYPE"] = id, "recording"
+			if isWork {
+				r["MB_TYPE"] = "work"
+			}
 			if b.Title != "" {
 				r["Q_TITLE"] = cleanTag(b.Title)
 			}
@@ -729,7 +758,7 @@ func (a *App) routes() *http.ServeMux {
 				}
 			}
 			if b.Match == MatchPending {
-				r["MB_ID"], r["MB_SCORE"] = "", ""
+				r["MB_ID"], r["MB_TYPE"], r["MB_SCORE"] = "", "", ""
 			}
 		})
 		if err != nil {

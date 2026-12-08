@@ -27,6 +27,17 @@ First release.
   afresh instead of reusing the saved answers (so your own, newer server gets its say).
 - If your own server's search index is empty (still loading, or being rebuilt), searches go to MusicBrainz.org
   for a few minutes instead of marking songs No Match; Test Connection says so too.
+- Smarter matching: the original studio recording wins over compilations, live, demo, remix, karaoke and
+  re-recorded versions, even when they score 100 (ranked by: title and artist agree, then original-ness, then the
+  earliest first release, then score; 100 results from your own server, 50 from MusicBrainz.org). The album is the
+  first album, single or EP of its own, not a compilation. The review screen notes "live or other version" and
+  "compilations only".
+- Classical and traditional pieces (a composer born before 1870, or "[traditional]") are matched to the
+  composition, not one of its recordings: artist and composer = the composer, year = when it was written, album =
+  its catalog name or the larger work it's part of, genre = the composer's (else Classical). New column
+  `MB_TYPE` (`recording` or `work`). The review screen offers compositions first.
+- "Redo Automatic Matches" (under Match): looks up automatically matched songs again with the newest matching.
+  A song changes only if the new lookup is automatic too; songs matched by hand and originals never change.
 - Picking a MusicBrainz match is quick: one request, the top pick fetched ahead, tags shown at once.
 - Named CGSC Indexer, with its own logo (a 5.25" floppy with a catalog label) on the window, taskbar and tray,
   and an About page with the credits and license.

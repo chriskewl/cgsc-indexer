@@ -212,6 +212,7 @@
       <div class="tools" style="padding-top:0">
         <label title="Rebuild every song, not only new or changed ones"><input type="checkbox" id="force"> Rebuild Unchanged Songs</label>
         <label title="Look up songs marked Needs Review or No Match again, asking MusicBrainz afresh"><input type="checkbox" id="redo"> Retry Unmatched</label>
+        <label title="Look up songs matched automatically again with the newest matching. One changes only if the new lookup is automatic too; songs you matched by hand, and originals, never change"><input type="checkbox" id="redoauto"> Redo Automatic Matches</label>
       </div>
       <div class="folders">
         <table>
@@ -497,7 +498,7 @@ async function scan() {
 }
 async function match() {
   if (!checked.size) return toast("Tick the folders to look up first.");
-  try { await api("/api/match", {folders: [...checked], redo: $("redo").checked}); poll(); } catch (e) { toast(e.message); }
+  try { await api("/api/match", {folders: [...checked], redo: $("redo").checked, auto: $("redoauto").checked}); poll(); } catch (e) { toast(e.message); }
 }
 
 async function loadSongs() {

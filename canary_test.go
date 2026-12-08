@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // An own server with an empty search index must not turn songs into "none":
@@ -32,3 +33,5 @@ func TestEmptyOwnIndexFallsBack(t *testing.T) {
 		t.Fatal("own server should be set aside for a few minutes")
 	}
 }
+
+func timeNowForTest() time.Time { return time.Now() }

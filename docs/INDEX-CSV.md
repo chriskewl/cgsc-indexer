@@ -52,11 +52,12 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 | `Q_TITLE` | The title cgsc-indexer searched MusicBrainz with |
 | `Q_ARTIST` | The artist it searched with (blank if the text names none) |
 | `MATCH` | How the tags were set (below). Always filled in: players treat a blank as trusted |
-| `MB_ID` | The MusicBrainz recording ID used |
-| `MB_SCORE` | MusicBrainz's score for that recording (0-100) |
+| `MB_ID` | The MusicBrainz ID used: a recording's, or a work's (see `MB_TYPE`) |
+| `MB_TYPE` | `recording` (a song matched to its original studio recording), `work` (a piece from before records, such as classical or traditional, matched to the composition: `AR` and `CO` are its composer, `YR` the year it was written, `AL` its catalog name or the larger work it's part of), or blank (not looked up, or from an older cgsc-indexer: a recording) |
+| `MB_SCORE` | MusicBrainz's score for that recording or work (0-100) |
 | `SIG` | A fingerprint of the song's files (names, sizes, dates), used to notice changes |
 | `STATUS` | `OK`, or the problems found (a voice that doesn't end in HLT, a picture that can't be read, parts after a gap) |
-| `IDX` | The row's format version (now `5`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
+| `IDX` | The row's format version (now `6`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
 
 All tags are plain ASCII, 64 bytes at most, in the set the `.SAX` spec allows (space, A-Z, a-z, 0-9 and
 punctuation except `\ ^ _ ` { | } ~`). Accented letters are turned into plain ones.
