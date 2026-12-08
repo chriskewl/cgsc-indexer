@@ -221,7 +221,8 @@ func (a *App) matchJob(folders []string, redo bool) func(ctx context.Context) {
 			for k, v := range row {
 				work[k] = v
 			}
-			err := a.mb.MatchRow(work)
+			retry := work["MATCH"] == MatchReview || work["MATCH"] == MatchNone
+			err := a.mb.MatchRow(work, retry)
 			// MusicBrainz busy (503) or out of reach: pause on this song and ask
 			// again, for as long as it takes (Stop still works)
 			for backoff := 5 * time.Second; err != nil && ctx.Err() == nil; {
@@ -245,7 +246,7 @@ func (a *App) matchJob(folders []string, redo bool) func(ctx context.Context) {
 					break
 				}
 				backoff = min(backoff*2, time.Minute)
-				err = a.mb.MatchRow(work)
+				err = a.mb.MatchRow(work, retry)
 				if err == nil {
 					a.logf("MusicBrainz is answering again.")
 				}

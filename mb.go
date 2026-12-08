@@ -80,14 +80,18 @@ func cacheKey(path string, q url.Values) string { return path + "?" + q.Encode()
 // get fetches a MusicBrainz web-service path, from the cache when it was
 // asked before; else from your own server if one is set (no pacing), else -
 // or if yours is down - from MusicBrainz.org at its polite pace.
-func (m *MB) get(path string, q url.Values) ([]byte, error) {
+func (m *MB) get(path string, q url.Values) ([]byte, error) { return m.fetchCached(path, q, false) }
+
+// fetchCached is get; with fresh it skips the cached answer and asks again
+// (the new answer replaces the old one in the cache).
+func (m *MB) fetchCached(path string, q url.Values, fresh bool) ([]byte, error) {
 	if q == nil {
 		q = url.Values{}
 	}
 	q.Set("fmt", "json")
 	key := cacheKey(path, q)
 	m.cacheMu.Lock()
-	if v, ok := m.cache[key]; ok {
+	if v, ok := m.cache[key]; ok && !fresh {
 		m.cacheMu.Unlock()
 		return []byte(v), nil
 	}
@@ -350,11 +354,16 @@ func luceneQuote(s string) string {
 
 // Search looks for recordings by title and (when known) artist.
 func (m *MB) Search(title, artist string) ([]mbRecording, error) {
+	return m.search(title, artist, false)
+}
+
+// search is Search; fresh asks MusicBrainz again instead of using the cache.
+func (m *MB) search(title, artist string, fresh bool) ([]mbRecording, error) {
 	q := "recording:" + luceneQuote(title)
 	if artist != "" {
 		q += " AND artist:" + luceneQuote(artist)
 	}
-	body, err := m.get("/recording", url.Values{"query": {q}, "limit": {"15"}})
+	body, err := m.fetchCached("/recording", url.Values{"query": {q}, "limit": {"15"}}, fresh)
 	if err != nil {
 		return nil, err
 	}
@@ -619,19 +628,21 @@ func applyDetails(r Row, d Details) {
 
 // MatchRow looks a song up. A recording is accepted automatically only when
 // its title and artist both agree with the song and MusicBrainz scores it 90
-// or more; anything less is left for review with its candidates.
-func (m *MB) MatchRow(r Row) error {
+// or more; anything less is left for review with its candidates. fresh
+// searches MusicBrainz again rather than reusing a cached answer (Retry
+// Unmatched, so a newer or different server gets its say).
+func (m *MB) MatchRow(r Row, fresh bool) error {
 	title, artist := r["Q_TITLE"], r["Q_ARTIST"]
 	if title == "" {
 		r["MATCH"] = MatchNone
 		return nil
 	}
-	recs, err := m.Search(title, artist)
+	recs, err := m.search(title, artist, fresh)
 	if err != nil {
 		return err
 	}
 	if len(recs) == 0 && artist != "" {
-		recs, err = m.Search(title, "")
+		recs, err = m.search(title, "", fresh)
 		if err != nil {
 			return err
 		}

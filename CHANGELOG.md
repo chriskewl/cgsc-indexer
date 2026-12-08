@@ -23,6 +23,8 @@ First release.
   themselves after a 503, so Match stays under MusicBrainz's per-connection limit.
 - When MusicBrainz is busy (503) or out of reach, Match waits (5 s, doubling to 1 minute, or as long as
   MusicBrainz asks) and tries the same song again until it answers; Stop still works while it waits.
+- Match with "Retry Unmatched" ticked looks up songs marked Needs Review or No Match again, asking MusicBrainz
+  afresh instead of reusing the saved answers (so your own, newer server gets its say).
 - Picking a MusicBrainz match is quick: one request, the top pick fetched ahead, tags shown at once.
 - Named CGSC Indexer, with its own logo (a 5.25" floppy with a catalog label) on the window, taskbar and tray,
   and an About page with the credits and license.
