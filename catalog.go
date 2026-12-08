@@ -1,6 +1,7 @@
 package main
 
 import (
+	"time"
 	"crypto/md5"
 	"encoding/csv"
 	"encoding/hex"
@@ -20,7 +21,7 @@ var Columns = []string{
 	"FILE", "SOURCE", "PARTS", "PART_FILES", "FL", "VIDEO", "LYRICS",
 	"TK", "TI", "AR", "AL", "YR", "RD", "GN", "BP", "CO", "LY", "AN", "SY",
 	"LN", "ME", "LENGTH", "MX", "PI", "CROP", "PIC", "PIC_ALT", "PU", "WR",
-	"MUS_MD5", "TEXT", "Q_TITLE", "Q_ARTIST", "MATCH", "MB_ID", "MB_TYPE", "MB_SCORE",
+	"MUS_MD5", "TEXT", "Q_TITLE", "Q_ARTIST", "MATCH", "MATCH_DATE", "MB_ID", "MB_TYPE", "MB_SCORE",
 	"SIG", "STATUS", "IDX",
 }
 
@@ -1076,3 +1077,7 @@ func similar(a, b string) float64 {
 	}
 	return 1 - float64(prev[lb])/float64(max(la, lb))
 }
+
+// matchDate is when a song's match was set (by a lookup or by hand), in the
+// computer's local time, sortable as text.
+func matchDate() string { return time.Now().Format("2006-01-02 15:04") }

@@ -61,6 +61,8 @@
   .songtools .title { font-weight: 600; margin-right: 8px; }
   .songs { overflow: auto; flex: 1; }
   .songs tr { cursor: pointer; }
+  .songs th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+  .songs th.sortable:hover { color: var(--text, #fff); }
   .songs tr:hover td { background: #222838; }
   .songs td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; background: var(--panel2); border: 1px solid var(--line); }
@@ -533,21 +535,53 @@ function songCount() {
   if (notScanned) parts.push(notScanned + (notScanned === 1 ? " ticked folder isn't" : " ticked folders aren't") + " scanned yet");
   $("songcount").textContent = parts.join(" · ");
 }
+// the song list's columns: header, how to sort, how to show
+const picName = s => s.PI ? (s.PI == 1 ? "Koala" : s.PI == 2 ? "Doodle" : "Picture") + (s.SOURCE === "SAX" ? " (in .SAX)" : "") + (s.PIC_ALT ? " +" + s.PIC_ALT.split(";").length : "") : "";
+const mss = v => { const m = /^(\d+):(\d+)$/.exec(v || ""); return m ? +m[1] * 60 + +m[2] : null; };
+const COLS = [
+  {k: "FOLDER", h: "Folder", multi: true, key: s => s.FOLDER, td: s => "<td class='muted'>" + esc(s.FOLDER) + "</td>"},
+  {k: "TI", h: "Title", key: s => s.TI || s.FILE, td: s => `<td title="${esc(s.FILE)}">${esc(s.TI || s.FILE)}</td>`},
+  {k: "AR", h: "Artist", key: s => s.AR, td: s => `<td>${esc(s.AR)}</td>`},
+  {k: "AL", h: "Album", key: s => s.AL, td: s => `<td>${esc(s.AL)}</td>`},
+  {k: "YR", h: "Year", key: s => s.YR, td: s => `<td>${esc(s.YR)}</td>`},
+  {k: "PARTS", h: "Parts", key: s => +s.PARTS || null, td: s => `<td>${s.PARTS == 1 ? "mono" : s.PARTS == 2 ? "stereo" : esc(s.PARTS) + " SIDs"}</td>`},
+  {k: "LYRICS", h: "Lyrics", key: s => s.LYRICS ? 1 : null, td: s => `<td>${s.LYRICS ? "✓" : ""}</td>`},
+  {k: "PI", h: "Picture", key: picName, td: s => `<td>${picName(s)}</td>`},
+  {k: "LENGTH", h: "Length", key: s => mss(s.LENGTH), td: s => `<td>${esc(s.LENGTH)}</td>`},
+  {k: "MATCH", h: "Match", key: s => s.MATCH || "pending", td: s => `<td><span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span></td>`},
+  {k: "MATCH_DATE", h: "Match Date", key: s => s.MATCH_DATE, td: s => `<td class="muted" style="white-space:nowrap">${esc(s.MATCH_DATE)}</td>`},
+  {k: "STATUS", h: "Status", key: s => s.STATUS, td: s => `<td class="${s.STATUS === "OK" ? "muted" : "bad"}" title="${esc(s.STATUS)}">${esc(s.STATUS)}</td>`},
+];
+let sortBy = {k: "", dir: 1};
+try { const v = JSON.parse(localStorage.getItem("sortBy") || "null"); if (v && v.k) sortBy = v; } catch (e) {}
+// click a heading to sort by it; again to reverse; a third time for the
+// folder's own order. Blanks always go last.
+function setSort(k) {
+  sortBy = sortBy.k !== k ? {k, dir: 1} : sortBy.dir === 1 ? {k, dir: -1} : {k: "", dir: 1};
+  try { localStorage.setItem("sortBy", JSON.stringify(sortBy)); } catch (e) {}
+  renderSongs();
+}
+function sortView() {
+  const c = COLS.find(c => c.k === sortBy.k);
+  if (!c) return;
+  const blank = v => v === null || v === undefined || v === "";
+  view = view.map((s, i) => [s, c.key(s), i]).sort((a, b) => {
+    if (blank(a[1]) || blank(b[1])) return blank(a[1]) === blank(b[1]) ? a[2] - b[2] : blank(a[1]) ? 1 : -1;
+    const d = typeof a[1] === "number" && typeof b[1] === "number" ? a[1] - b[1]
+      : String(a[1]).localeCompare(String(b[1]), undefined, {numeric: true, sensitivity: "base"});
+    return d ? d * sortBy.dir : a[2] - b[2];
+  }).map(x => x[0]);
+}
 function renderSongs(keepView) {
-  if (!keepView) view = filtered();
+  if (!keepView) { view = filtered(); sortView(); }
   songCount();
   if (!songs.length) { $("songs").innerHTML = '<div class="empty">' + (checked.size ? "Not scanned yet. Press Scan." : "Tick a folder to see its songs.") + "</div>"; return; }
   if (!view.length) { $("songs").innerHTML = '<div class="empty">No songs match.</div>'; return; }
-  const multi = checked.size > 1;
-  $("songs").innerHTML = `<table><thead><tr>${multi ? "<th>Folder</th>" : ""}<th>Title</th><th>Artist</th><th>Album</th><th>Year</th>
-    <th>Parts</th><th>Lyrics</th><th>Picture</th><th>Length</th><th>Match</th><th>Status</th></tr></thead><tbody>` +
-    view.map((s, i) => `<tr data-i="${i}">${multi ? "<td class='muted'>" + esc(s.FOLDER) + "</td>" : ""}
-      <td title="${esc(s.FILE)}">${esc(s.TI || s.FILE)}</td><td>${esc(s.AR)}</td><td>${esc(s.AL)}</td><td>${esc(s.YR)}</td>
-      <td>${s.PARTS == 1 ? "mono" : s.PARTS == 2 ? "stereo" : esc(s.PARTS) + " SIDs"}</td><td>${s.LYRICS ? "✓" : ""}</td>
-      <td>${s.PI ? (s.PI == 1 ? "Koala" : s.PI == 2 ? "Doodle" : "Picture") + (s.SOURCE === "SAX" ? " (in .SAX)" : "") + (s.PIC_ALT ? " +" + s.PIC_ALT.split(";").length : "") : ""}</td><td>${esc(s.LENGTH)}</td>
-      <td><span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span></td>
-      <td class="${s.STATUS === "OK" ? "muted" : "bad"}" title="${esc(s.STATUS)}">${esc(s.STATUS)}</td></tr>`).join("") + "</tbody></table>";
+  const cols = COLS.filter(c => !c.multi || checked.size > 1);
+  $("songs").innerHTML = "<table><thead><tr>" + cols.map(c => `<th class="sortable" data-k="${c.k}" title="Sort by ${c.h}">${c.h}${sortBy.k === c.k ? (sortBy.dir === 1 ? " ▲" : " ▼") : ""}</th>`).join("") +
+    "</tr></thead><tbody>" + view.map((s, i) => `<tr data-i="${i}">` + cols.map(c => c.td(s)).join("") + "</tr>").join("") + "</tbody></table>";
   $("songs").querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = () => openSong(+tr.dataset.i));
+  $("songs").querySelectorAll("th[data-k]").forEach(th => th.onclick = () => setSort(th.dataset.k));
 }
 
 function startReview() {

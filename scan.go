@@ -155,7 +155,7 @@ func keepFromOld(old, nw Row) {
 			nw[t] = old[t]
 		}
 	}
-	for _, c := range []string{"MATCH", "MB_ID", "MB_TYPE", "MB_SCORE", "Q_TITLE", "Q_ARTIST"} {
+	for _, c := range []string{"MATCH", "MATCH_DATE", "MB_ID", "MB_TYPE", "MB_SCORE", "Q_TITLE", "Q_ARTIST"} {
 		nw[c] = old[c]
 	}
 	if sameMusic && nw["LN"] == "" && old["LN"] != "" {

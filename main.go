@@ -280,6 +280,7 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 				counts["changed"]++
 			}
 			counts[work["MATCH"]]++
+			work["MATCH_DATE"] = matchDate()
 			a.dataMu.Lock()
 			updateRow(root, t.folder, t.file, t.source, func(r Row) {
 				for k, v := range work {
@@ -706,7 +707,7 @@ func (a *App) routes() *http.ServeMux {
 		row, err := updateRow(a.root(), rel, b.File, b.Source, func(r Row) {
 			r["AL"], r["YR"], r["GN"] = "", "", "" // from MusicBrainz only: the new pick's replace them
 			applyDetails(r, d)
-			r["MATCH"] = MatchManual
+			r["MATCH"], r["MATCH_DATE"] = MatchManual, matchDate()
 			r["MB_ID"], r["MB_TYPE"] = id, "recording"
 			if isWork {
 				r["MB_TYPE"] = "work"
@@ -746,8 +747,10 @@ func (a *App) routes() *http.ServeMux {
 				}
 			}
 			switch b.Match {
-			case MatchManual, MatchOriginal, MatchNone, MatchPending, MatchReview:
-				r["MATCH"] = b.Match
+			case MatchManual, MatchOriginal, MatchNone, MatchReview:
+				r["MATCH"], r["MATCH_DATE"] = b.Match, matchDate()
+			case MatchPending:
+				r["MATCH"], r["MATCH_DATE"] = b.Match, ""
 			}
 			if b.Match == MatchOriginal { // the arranger wrote and performed it
 				if r["AR"] == "" {
