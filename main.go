@@ -486,12 +486,12 @@ func (a *App) routes() *http.ServeMux {
 			httpErr(w, err, 400)
 			return
 		}
-		took, err := a.mb.Test(b.Server, b.Key)
+		took, found, err := a.mb.Test(b.Server, b.Key)
 		if err != nil {
 			httpErr(w, err, 502)
 			return
 		}
-		writeJSON(w, map[string]any{"ms": took.Milliseconds()})
+		writeJSON(w, map[string]any{"ms": took.Milliseconds(), "found": found})
 	})
 	mux.HandleFunc("/api/archive", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ Path string }

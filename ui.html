@@ -830,7 +830,8 @@ async function testMB() {
   $("mbTestNote").textContent = "Testing…";
   try {
     const r = await api("/api/mbtest", {server: own ? $("mbServer").value : "", key: own ? $("mbKey").value : ""});
-    $("mbTestNote").textContent = "✓ Connected: answered in " + r.ms + " ms.";
+    $("mbTestNote").textContent = r.found ? "✓ Connected: answered in " + r.ms + " ms."
+      : "Connected (" + r.ms + " ms), but its search found nothing for \"Yesterday\" by The Beatles. Its search index may still be building.";
   } catch (e) { $("mbTestNote").textContent = "✗ " + e.message; }
 }
 async function saveSettings() {

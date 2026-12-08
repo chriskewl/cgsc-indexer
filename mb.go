@@ -213,7 +213,9 @@ func (m *MB) SetServer(server, key string) {
 
 // Test asks a server (yours, or MusicBrainz.org when server is "") for one
 // recording and says how long it took.
-func (m *MB) Test(server, key string) (time.Duration, error) {
+// The int is how many recordings its search found for a song every copy of
+// MusicBrainz has (0 means its search index isn't built yet).
+func (m *MB) Test(server, key string) (time.Duration, int, error) {
 	base := mbBase
 	if strings.TrimSpace(server) != "" {
 		base = wsBase(server)
@@ -222,15 +224,15 @@ func (m *MB) Test(server, key string) (time.Duration, error) {
 	start := time.Now()
 	body, err := m.fetch(base+"/recording?"+q.Encode(), strings.TrimSpace(key))
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	var r struct {
 		Recordings []mbRecording `json:"recordings"`
 	}
 	if json.Unmarshal(body, &r) != nil {
-		return 0, fmt.Errorf("that address answered, but not like a MusicBrainz server")
+		return 0, 0, fmt.Errorf("that address answered, but not like a MusicBrainz server")
 	}
-	return time.Since(start), nil
+	return time.Since(start), len(r.Recordings), nil
 }
 
 func (m *MB) note(msg string) {
