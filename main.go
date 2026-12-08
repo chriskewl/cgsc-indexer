@@ -71,7 +71,7 @@ type App struct {
 	lastPing time.Time
 	quitting bool
 	lastOpen time.Time // when a window was last opened
-	focusChs map[chan struct{}]struct{}
+	winChs   map[chan string]struct{} // messages to the open windows: "focus", "quit"
 	quitCh   chan struct{}
 	quitOnce sync.Once
 	closedAt time.Time
@@ -378,18 +378,18 @@ func (a *App) routes() *http.ServeMux {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-store")
-		focus := make(chan struct{}, 1)
+		msgs := make(chan string, 2)
 		a.mu.Lock()
 		a.windows++
 		a.everOpen = true
-		if a.focusChs == nil {
-			a.focusChs = map[chan struct{}]struct{}{}
+		if a.winChs == nil {
+			a.winChs = map[chan string]struct{}{}
 		}
-		a.focusChs[focus] = struct{}{}
+		a.winChs[msgs] = struct{}{}
 		a.mu.Unlock()
 		defer func() {
 			a.mu.Lock()
-			delete(a.focusChs, focus)
+			delete(a.winChs, msgs)
 			a.windows--
 			if a.windows == 0 {
 				a.closedAt = time.Now()
@@ -407,8 +407,8 @@ func (a *App) routes() *http.ServeMux {
 			case <-t.C:
 				fmt.Fprint(w, ": still here\n\n")
 				fl.Flush()
-			case <-focus:
-				fmt.Fprint(w, "event: focus\ndata: 1\n\n")
+			case m := <-msgs:
+				fmt.Fprintf(w, "event: %s\ndata: 1\n\n", m)
 				fl.Flush()
 			}
 		}
@@ -845,9 +845,29 @@ func (a *App) routes() *http.ServeMux {
 
 // quitApp ends the program: stops any job, saves, and - with a tray icon -
 // goes through the tray so Windows removes the icon.
+// tellWindows sends a message ("focus", "quit") to every open window over its
+// /api/alive stream.
+func (a *App) tellWindows(m string) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	n := 0
+	for ch := range a.winChs {
+		select {
+		case ch <- m:
+			n++
+		default:
+		}
+	}
+	return n
+}
+
 func (a *App) quitApp() {
 	a.quitOnce.Do(func() {
 		a.shutdown()
+		// close the open windows too: they close themselves when told
+		if a.tellWindows("quit") > 0 {
+			time.Sleep(600 * time.Millisecond)
+		}
 		if trayRunning.Load() {
 			systray.Quit() // runTray returns, then main does
 		} else {
@@ -956,14 +976,7 @@ func (a *App) showWindow(url string) {
 	}
 	if open {
 		// couldn't reach it from here: ask the open window to come forward itself
-		a.mu.Lock()
-		for ch := range a.focusChs {
-			select {
-			case ch <- struct{}{}:
-			default:
-			}
-		}
-		a.mu.Unlock()
+		a.tellWindows("focus")
 		return
 	}
 	openWindow(url, a.cfgDir)

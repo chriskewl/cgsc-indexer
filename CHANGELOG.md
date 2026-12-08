@@ -37,6 +37,7 @@ First release.
   BY…", a line of just "ORIGINAL"), no longer for "IN THE ORIGINAL KEY" or "ORIGINAL SID BY" (a first SID
   version of someone else's song). Their Artist and Composer are the writer the text names, else the arranger.
   Songs the old check marked original by itself go back to being looked up; ones marked by hand stay.
+- Quit from the tray closes the open window too.
 - Song list filters: Original and Pending (renamed from Not Looked Up).
 - .SAX rows: PART_FILES is the .SAX file and PIC is blank (the picture is inside it), so both columns only ever
   hold real file names, as SIDAmp for Android expects.

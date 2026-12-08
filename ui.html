@@ -849,12 +849,17 @@ function openAbout() { $("aboutver").textContent = state.version || ""; $("about
 function showLog() { $("logtext").textContent = (state.job && state.job.log || []).join("\n") || "Nothing yet."; $("logm").classList.add("on"); }
 // tell cgsc-indexer when this window closes, so it can quit
 // a live connection that drops when this window closes
-let alive;
+let alive, quitting = false;
 function stayAlive() {
   try {
     alive = new EventSource("/api/alive");
-    alive.onerror = () => { alive.close(); setTimeout(stayAlive, 1000); };
+    alive.onerror = () => { alive.close(); if (!quitting) setTimeout(stayAlive, 1000); };
     alive.addEventListener("focus", () => { try { window.focus(); } catch (e) {} });  // the tray icon was clicked
+    alive.addEventListener("quit", () => {  // Quit from the tray: close this window too
+      quitting = true; try { alive.close(); } catch (e) {}
+      document.body.innerHTML = '<div class="empty">CGSC Indexer has closed. You can close this window.</div>';
+      try { window.close(); } catch (e) {}
+    });
   } catch (e) {}
 }
 stayAlive();
