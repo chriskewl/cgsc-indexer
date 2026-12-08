@@ -719,6 +719,14 @@ func (a *App) routes() *http.ServeMux {
 			case MatchManual, MatchOriginal, MatchNone, MatchPending, MatchReview:
 				r["MATCH"] = b.Match
 			}
+			if b.Match == MatchOriginal { // the arranger wrote and performed it
+				if r["AR"] == "" {
+					r["AR"] = r["AN"]
+				}
+				if r["CO"] == "" {
+					r["CO"] = r["AR"]
+				}
+			}
 			if b.Match == MatchPending {
 				r["MB_ID"], r["MB_SCORE"] = "", ""
 			}

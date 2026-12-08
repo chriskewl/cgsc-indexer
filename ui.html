@@ -527,7 +527,7 @@ function renderSongs(keepView) {
     view.map((s, i) => `<tr data-i="${i}">${multi ? "<td class='muted'>" + esc(s.FOLDER) + "</td>" : ""}
       <td title="${esc(s.FILE)}">${esc(s.TI || s.FILE)}</td><td>${esc(s.AR)}</td><td>${esc(s.AL)}</td><td>${esc(s.YR)}</td>
       <td>${s.PARTS == 1 ? "mono" : s.PARTS == 2 ? "stereo" : esc(s.PARTS) + " SIDs"}</td><td>${s.LYRICS ? "✓" : ""}</td>
-      <td>${s.PIC ? (s.PI == 1 ? "Koala" : s.PI == 2 ? "Doodle" : "?") + (s.PIC_ALT ? " +" + s.PIC_ALT.split(";").length : "") : ""}</td><td>${esc(s.LENGTH)}</td>
+      <td>${s.PI ? (s.PI == 1 ? "Koala" : s.PI == 2 ? "Doodle" : "Picture") + (s.SOURCE === "SAX" ? " (in .SAX)" : "") + (s.PIC_ALT ? " +" + s.PIC_ALT.split(";").length : "") : ""}</td><td>${esc(s.LENGTH)}</td>
       <td><span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span></td>
       <td class="${s.STATUS === "OK" ? "muted" : "bad"}" title="${esc(s.STATUS)}">${esc(s.STATUS)}</td></tr>`).join("") + "</tbody></table>";
   $("songs").querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = () => openSong(+tr.dataset.i));

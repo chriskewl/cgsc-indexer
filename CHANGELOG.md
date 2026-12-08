@@ -33,6 +33,12 @@ First release.
 - All the pictures from the CGSC pictures add-on, copied into the song folders: Koala and Doodle `.pic` (padded
   ones too), packed `.pgg` and `.pjj`, `_alt` extras, near-miss names, one picture shared by a song's _A/_B parts.
   New `PIC_ALT` column; pick the album art in the review screen.
+- Original songs are found only when the text says so plainly ("AN ORIGINAL COMPOSITION BY…", "AN ORIGINAL SID
+  BY…", a line of just "ORIGINAL"), no longer for "IN THE ORIGINAL KEY" or "ORIGINAL SID BY" (a first SID
+  version of someone else's song). Their Artist and Composer are the writer the text names, else the arranger.
+  Songs the old check marked original by itself go back to being looked up; ones marked by hand stay.
+- .SAX rows: PART_FILES is the .SAX file and PIC is blank (the picture is inside it), so both columns only ever
+  hold real file names, as SIDAmp for Android expects.
 - Album-art crop (the .SAX PI crop byte) in a new CROP column: read from .SAX files, chosen automatically for
   loose pictures, and set in the review screen, which now shows a now-playing preview like SIDAmp for Android
   (the square art, title and artist; the title card when there's no picture) with Left / Middle / Right.

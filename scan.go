@@ -136,6 +136,12 @@ func keepFromOld(old, nw Row) {
 	if old["MATCH"] == "" || old["MATCH"] == MatchPending {
 		return
 	}
+	// an "original" the old, looser detection set by itself (no artist, composer =
+	// arranger) and that the text doesn't back up: look it up like any other song
+	autoOriginal := old["MATCH"] == MatchOriginal && old["AR"] == "" && old["CO"] == old["AN"] && nw["MATCH"] != MatchOriginal
+	if autoOriginal {
+		return
+	}
 	byHand := old["MATCH"] == MatchManual || old["MATCH"] == MatchOriginal
 	if !sameMusic && !sameQuery && !byHand {
 		return // a different song now: look it up again (hand-set tags are always kept)

@@ -37,6 +37,11 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
 - Credits (`songCredits`, `wdsCredits` in catalog.go): "WORDS (AND MUSIC) BY" / "MUSIC BY" name the original
   songwriters (LY, CO); "SID & EXT WDS BY", ".WDS FILE ADDED BY", "EXTENDED WORDS BY" (and "WDS BY" inside a .WDS)
   name the .WDS maker (SY). SY: title card, else .WDS, else arranger (Chris's rule). In a .WDS, $00 ends a line.
+- Originals (`reOrigSong`): only explicit wording ("AN ORIGINAL COMPOSITION BY", "AN ORIGINAL SID BY", "AN
+  ORIGINAL BY", a line of just "(AN) ORIGINAL"); "ORIGINAL (SID) BY" / "6 VOICE ORIGINAL BY" mean a first SID
+  version of someone else's song. AR/CO = the named writer (`tidyName`), else the arranger.
+- SIDAmp for Android reads index.csv: see docs/INDEX-CSV.md "What SIDAmp for Android relies on" (CROP blank =
+  middle, MUS_MD5 = md5 of the whole .MUS, plain file names, MATCH never blank). Don't break those.
 - Pictures: `decodePicture` (pic.go) by load address ($6000 Koala, $5C00 Doodle), trims padding, unpacks GG/JJ
   ($FE value count). Pairing rules in `listSongs`. CROP = the PI crop byte (0 middle x60, 1 left x0, 2 right
   x120, same as sidamp-android's `C64ArtRenderer.squareArt`); `autoCrop` picks it for loose pictures, a chosen

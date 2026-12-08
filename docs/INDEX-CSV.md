@@ -18,10 +18,10 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 
 | Column | Meaning |
 |---|---|
-| `FILE` | The song's name without extension, as on disk (`Cant_Fight_this_Feeling`) |
+| `FILE` | The song's name without extension, as on disk (`Cant_Fight_this_Feeling`): the `.MUS` (or `.SAX`) name. Letter case doesn't matter |
 | `SOURCE` | `MUS` for loose files, `SAX` for a `.SAX` file |
 | `PARTS` | Number of music parts (SIDs): 1 mono, 2 stereo, up to 8 |
-| `PART_FILES` | The song's files in part order, then the `.WDS`, separated by `;` (for a `.SAX`: `PT1;PT2`...) |
+| `PART_FILES` | Plain file names in the song's folder, no paths: the song's parts in order, then the `.WDS`, separated by `;`. For a `.SAX` row, just the `.SAX` file (it holds every part) |
 | `FL` | The `.SAX` FL byte, in hex: bits 0-2 parts - 1, bits 3-4 video, bit 5 lyrics |
 | `VIDEO` | `unknown`, `PAL` or `NTSC` (loose files are always `unknown`) |
 | `LYRICS` | `Y` if the song has a `.WDS` (or a WD section) |
@@ -42,21 +42,21 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 | `LENGTH` | `LN` as m:ss, or `endless` for a song that never reaches HLT (still playing after an hour) |
 | `MX` | Per-part mix from a `.SAX`: one number per part, `;`-separated (0 default, 1 left, 2 right, 3 center) |
 | `PI` | The album art's picture type: `1` Koala, `2` Doodle |
-| `CROP` | The PI crop byte: where players that show square album art take the 200 x 200 square from the 320 x 200 picture: `0` middle (x 60), `1` left (x 0), `2` right (x 120). From a `.SAX`'s PI section; for loose pictures chosen automatically (the square holding the most of the drawing, the middle unless a side is clearly better) and settable in the review screen |
-| `PIC` | The album art's file name (`Tubular_Bells.pic`, `Batman_Theme.pgg`), or `(in .SAX)`. A person can pick another of the song's pictures in the review screen |
+| `CROP` | Blank (no picture) or the PI crop byte: where players that show square album art take the 200 x 200 square from the 320 x 200 picture: `0` middle (x 60), `1` left (x 0), `2` right (x 120). From a `.SAX`'s PI section; for loose pictures chosen automatically (the square holding the most of the drawing, the middle unless a side is clearly better) and settable in the review screen |
+| `PIC` | The album art's file name, plain, in the song's folder (`Tubular_Bells.pic`, `Batman_Theme.pgg`). Blank for a `.SAX` row, whose picture is inside the `.SAX` (`PI` and `CROP` still describe it). A person can pick another of the song's pictures in the review screen |
 | `PIC_ALT` | The song's other pictures, `;`-separated |
 | `PU` | C64U picture type, from a `.SAX` |
 | `WR` | What wrote the `.SAX` |
-| `MUS_MD5` | MD5 of the `.MUS` (or `.SAX` part 1), for matching against other lists |
+| `MUS_MD5` | MD5 of the whole `.MUS` file, byte for byte with its load address, in lower-case hex (for a `.SAX` row, of its part 1, which is the same bytes). SIDAmp for Android ignores a row whose `.MUS` no longer matches it, so scan a folder again after changing its songs |
 | `TEXT` | The song's own description text (PETSCII, converted), lines separated by ` \| ` |
 | `Q_TITLE` | The title cgsc-indexer searched MusicBrainz with |
 | `Q_ARTIST` | The artist it searched with (blank if the text names none) |
-| `MATCH` | How the tags were set (below) |
+| `MATCH` | How the tags were set (below). Always filled in: players treat a blank as trusted |
 | `MB_ID` | The MusicBrainz recording ID used |
 | `MB_SCORE` | MusicBrainz's score for that recording (0-100) |
 | `SIG` | A fingerprint of the song's files (names, sizes, dates), used to notice changes |
 | `STATUS` | `OK`, or the problems found (a voice that doesn't end in HLT, a picture that can't be read, parts after a gap) |
-| `IDX` | The row's format version (now `4`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
+| `IDX` | The row's format version (now `5`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
 
 All tags are plain ASCII, 64 bytes at most, in the set the `.SAX` spec allows (space, A-Z, a-z, 0-9 and
 punctuation except `\ ^ _ ` { | } ~`). Accented letters are turned into plain ones.
@@ -70,7 +70,7 @@ punctuation except `\ ^ _ ` { | } ~`). Accented letters are turned into plain on
 | `review` | MusicBrainz has possible matches; a person should pick one |
 | `none` | MusicBrainz found nothing |
 | `manual` | Set by a person in the review screen (picked from MusicBrainz or typed) |
-| `original` | An original composition (its text says ORIGINAL, or a person marked it) |
+| `original` | An original composition (its text says ORIGINAL, or a person marked it). Artist and Composer are the arranger, unless the text names someone else |
 
 ## folders.csv: one row per cataloged folder
 
@@ -86,6 +86,13 @@ punctuation except `\ ^ _ ` { | } ~`). Accented letters are turned into plain on
 | `REVIEW` | Songs whose MATCH is `review` or `none` |
 | `PENDING` | Songs not looked up yet |
 | `PROBLEMS` | Songs whose STATUS is not `OK` |
+
+## What SIDAmp for Android relies on
+
+It reads `FILE`, `SOURCE`, `PART_FILES`, `MATCH`, the tag columns, `LN`, `ME`, `PIC`, `CROP` and `MUS_MD5`
+(read-only), and ignores the rest. So: `CROP` blank means middle; `MUS_MD5` must match the `.MUS` byte for byte or
+the row is ignored; `PART_FILES` and `PIC` are plain file names in the song's folder; `MATCH` is never blank; tags
+are ASCII, 64 bytes at most. Change any of these only together with the app.
 
 A player can read `folders.csv` alone to list the collection, then open only the `index.csv` files of the folders
 the listener picks.

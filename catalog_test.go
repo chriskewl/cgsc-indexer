@@ -194,3 +194,26 @@ func TestSongCredits(t *testing.T) {
 		}
 	}
 }
+
+func TestOriginals(t *testing.T) {
+	cases := []struct {
+		lines []string
+		orig  bool
+		by    string
+	}{
+		{[]string{"STORY OF A ROMANCE", "ORIGINAL", "SID & WDS BY DC STARR"}, true, ""},
+		{[]string{"MINUTE FUGUE IN E MINOR", "AN", "ORIGINAL COMPOSITION BY", "OCTAVIAN"}, true, "Octavian"},
+		{[]string{"ALLEGRO 15", "AN ORIGINAL SID BY DAVE PIKE"}, true, "Dave Pike"},
+		{[]string{"NON COMPOSITION MENTIS", "YET ANOTHER ORIGINAL", "FROM THE MAD MIND OF", "OCTAVIAN"}, true, "Octavian"},
+		{[]string{"HABANERA", "MUSIC BY GEORGES BIZET", "IN THE ORIGINAL KEY"}, false, ""},
+		{[]string{"DOCTOR WHO", "ORIGINAL BY OMEGA FACTOR", "REMIX BY MR CYNIC"}, false, ""},
+		{[]string{"WHY", "ORIGINAL SID BY DC STARR"}, false, ""},
+		{[]string{"X", "ORIGINAL MASTER COMPOSER"}, false, ""},
+	}
+	for _, c := range cases {
+		g := guessSong(c.lines, "X", "Somebody Else")
+		if g.original != c.orig || g.origBy != c.by {
+			t.Errorf("%v: original %v by %q", c.lines, g.original, g.origBy)
+		}
+	}
+}
