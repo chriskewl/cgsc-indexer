@@ -38,6 +38,7 @@ First release.
   `MB_TYPE` (`recording` or `work`). The review screen offers compositions first.
 - "Redo Automatic Matches" (under Match): looks up automatically matched songs again with the newest matching.
   A song changes only if the new lookup is automatic too; songs matched by hand and originals never change.
+- Song list filters: All Songs, Needs Review (No Match), Matched, Automatic, Manual, Original, Pending, Problems.
 - Picking a MusicBrainz match is quick: one request, the top pick fetched ahead, tags shown at once.
 - Named CGSC Indexer, with its own logo (a 5.25" floppy with a catalog label) on the window, taskbar and tray,
   and an About page with the credits and license.
