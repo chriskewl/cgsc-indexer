@@ -36,6 +36,7 @@ type MB struct {
 	cfgMu        sync.Mutex
 	Server, Key  string    // your own MusicBrainz server, and its access key ("" = MusicBrainz.org)
 	ownDownUntil time.Time // yours was out of reach: MusicBrainz.org until then
+	canaryAt     time.Time // when yours last found "Yesterday" (its search index works)
 	MinScore     int       // automatic matches need this MusicBrainz score or more
 	Notify       func(string)
 }
@@ -108,6 +109,14 @@ func (m *MB) fetchCached(path string, q url.Values, fresh bool) ([]byte, error) 
 			m.ownDownUntil = time.Now().Add(5 * time.Minute)
 			m.note("Your MusicBrainz server isn't answering (" + err.Error() + "); using MusicBrainz.org for now.")
 			body, err = m.politeFetch(mbBase + path + "?" + q.Encode())
+		} else if err == nil && path == "/recording" && q.Has("query") && emptySearch(body) && !m.ownSearchWorks(own, okey) {
+			// found nothing, and its search index is empty too (still loading,
+			// or being rebuilt): ask MusicBrainz.org instead of calling it "none"
+			m.cfgMu.Lock()
+			m.ownDownUntil = time.Now().Add(5 * time.Minute)
+			m.cfgMu.Unlock()
+			m.note("Your MusicBrainz server's search index is empty (loading or being rebuilt); using MusicBrainz.org for now.")
+			body, err = m.politeFetch(mbBase + path + "?" + q.Encode())
 		}
 	} else {
 		body, err = m.politeFetch(mbBase + path + "?" + q.Encode())
@@ -123,6 +132,32 @@ func (m *MB) fetchCached(path string, q url.Values, fresh bool) ([]byte, error) 
 		go m.save()
 	}
 	return body, nil
+}
+
+// emptySearch tells whether a recording search found nothing.
+func emptySearch(body []byte) bool {
+	var r struct {
+		Recordings []json.RawMessage `json:"recordings"`
+	}
+	return json.Unmarshal(body, &r) == nil && len(r.Recordings) == 0
+}
+
+// canaryQuery is a song every copy of MusicBrainz has; finding nothing for it
+// means the server's search index is empty.
+var canaryQuery = url.Values{"query": {`recording:"Yesterday" AND artist:"The Beatles"`}, "limit": {"1"}, "fmt": {"json"}}
+
+// ownSearchWorks checks (at most every 2 minutes) that your server's search
+// index has songs in it. Called with m.mu held.
+func (m *MB) ownSearchWorks(own, key string) bool {
+	if time.Since(m.canaryAt) < 2*time.Minute {
+		return true
+	}
+	body, err := m.fetch(own+"/recording?"+canaryQuery.Encode(), key)
+	if err != nil || emptySearch(body) {
+		return false
+	}
+	m.canaryAt = time.Now()
+	return true
 }
 
 // ownServer returns your server's ws/2 address and access key, unless none is
@@ -220,9 +255,8 @@ func (m *MB) Test(server, key string) (time.Duration, int, error) {
 	if strings.TrimSpace(server) != "" {
 		base = wsBase(server)
 	}
-	q := url.Values{"query": {`recording:"Yesterday" AND artist:"The Beatles"`}, "limit": {"1"}, "fmt": {"json"}}
 	start := time.Now()
-	body, err := m.fetch(base+"/recording?"+q.Encode(), strings.TrimSpace(key))
+	body, err := m.fetch(base+"/recording?"+canaryQuery.Encode(), strings.TrimSpace(key))
 	if err != nil {
 		return 0, 0, err
 	}

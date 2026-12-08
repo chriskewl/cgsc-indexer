@@ -25,6 +25,8 @@ First release.
   MusicBrainz asks) and tries the same song again until it answers; Stop still works while it waits.
 - Match with "Retry Unmatched" ticked looks up songs marked Needs Review or No Match again, asking MusicBrainz
   afresh instead of reusing the saved answers (so your own, newer server gets its say).
+- If your own server's search index is empty (still loading, or being rebuilt), searches go to MusicBrainz.org
+  for a few minutes instead of marking songs No Match; Test Connection says so too.
 - Picking a MusicBrainz match is quick: one request, the top pick fetched ahead, tags shown at once.
 - Named CGSC Indexer, with its own logo (a 5.25" floppy with a catalog label) on the window, taskbar and tray,
   and an About page with the credits and license.
