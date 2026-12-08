@@ -26,7 +26,10 @@ By Chris Kewl. More at [chriskewl.com](https://chriskewl.com).
   and keeps the full text in the index.
 - **Looks songs up on MusicBrainz** for artist, album, year, genre, composer and lyricist. A song is matched
   automatically only when its title and artist both agree and MusicBrainz scores it 90 or more; everything else
-  waits for review.
+  waits for review. It picks the original studio recording, not a compilation, live or re-recorded version, so
+  the album and year are the song's first release. Pieces written before records (classical, traditional) are
+  matched to the composition instead: artist = composer, year = when it was written, album = its catalog name or
+  the larger work it's part of.
 - **Review screen:** step through the unmatched songs, read their text, see their picture, listen, search
   MusicBrainz yourself and pick the right recording, or type the tags in. Mark original compositions as such.
 - **Plays songs** with SIDAmp's own Sidplayer engine (ported from SIDAmp for Android), in stereo, on an emulated
