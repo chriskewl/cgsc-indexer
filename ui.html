@@ -228,7 +228,8 @@
           <option value="all">All Songs</option>
           <option value="review">Needs Review (No Match)</option>
           <option value="matched">Matched</option>
-          <option value="pending">Not Looked Up</option>
+          <option value="original">Original</option>
+          <option value="pending">Pending</option>
           <option value="problems">Problems</option>
         </select>
         <input type="text" id="find" placeholder="Find…" oninput="renderSongs()" style="width:200px">
@@ -511,6 +512,7 @@ function filtered() {
   return songs.filter(s => {
     if (f === "review" && !(s.MATCH === "review" || s.MATCH === "none")) return false;
     if (f === "matched" && !isMatched(s.MATCH)) return false;
+    if (f === "original" && s.MATCH !== "original") return false;
     if (f === "pending" && !(s.MATCH === "pending" || !s.MATCH)) return false;
     if (f === "problems" && s.STATUS === "OK") return false;
     if (q && !(s.FILE + " " + s.TI + " " + s.AR + " " + s.AL + " " + s.TEXT).toLowerCase().includes(q)) return false;
