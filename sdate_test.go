@@ -62,3 +62,17 @@ func TestTitleFixes(t *testing.T) {
 		}
 	}
 }
+
+func TestMoreReading(t *testing.T) {
+	if got := sidDate([]string{"RECITATIVO", "SID BY WELSEY NOLES 1993-11-12"}, 0); got != "1993-11" {
+		t.Error(got)
+	}
+	g := guessSong([]string{"COLD, COLD HEART", "HANK WILLIAMS, 1951", "SID VERSION BY TOMB24"}, "Cold_Cold_Heart", "")
+	if g.artist != "Hank Williams" {
+		t.Error(g.artist)
+	}
+	g = guessSong([]string{"LET'S FACE THE MUSIC AND DANCE", "MUSIC & LYRICS IRVING BERLIN", "SID BY KEN ROBINSON"}, "Lets_Face_the_Music_and_Dance", "")
+	if g.artist != "Irving Berlin" {
+		t.Error(g.artist)
+	}
+}

@@ -165,7 +165,9 @@ var (
 	// or quotes, "FROM ...", a "THEME FROM ..." note
 	reNotArtist = regexp.MustCompile(`(?i)^\W*(\(|\[|"|'|FROM\b|THEME\b|LOVE THEME\b|MAIN THEME\b|SONG FROM\b|TITLE SONG\b)|\bTHEME FROM\b`)
 	// "MUSIC GEORGE MICHAEL", "MUSIC: LIONEL RICHIE": the word before the name
-	reMusicLead = regexp.MustCompile(`(?i)^\W*MUSIC\b[\s:\-]*`)
+	reMusicLead = regexp.MustCompile(`(?i)^\W*((MUSIC|LYRICS?|WORDS|WDS)\b\s*(&|AND|/)?\s*)+[\s:\-]*`)
+	// "HANK WILLIAMS, 1951", "ANTONIO VIVALDI (1675-1741)": years after a name
+	reYearTail = regexp.MustCompile(`[,\s]*\(?\b(1[5-9]|20)\d\d(\s*-\s*(1[5-9]|20)\d\d)?\b\)?\s*$`)
 	reFileTag = regexp.MustCompile(`\s*\([^)]*\)\s*`)
 )
 
@@ -383,6 +385,7 @@ func guessSong(lines []string, base, arranger string) songGuess {
 		}
 	}
 	g.artist = reMusicLead.ReplaceAllString(g.artist, "")
+	g.artist = reYearTail.ReplaceAllString(g.artist, "")
 	g.artist = titleCase(cleanArtist(strings.Trim(g.artist, " .,:-"), arranger))
 	return g
 }

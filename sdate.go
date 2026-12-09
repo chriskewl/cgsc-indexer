@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // SD, the SID date (.SAX spec, "Dates"): when the arrangement came out, read
@@ -14,6 +15,8 @@ var monthNames = []string{"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG"
 var (
 	// "MARCH 17, 1987", "JAN. '85", "SEPTEMEBER 1987", "DEC 1986"
 	reMonthYear = regexp.MustCompile(`(?i)\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?,?\s*(?:(\d{1,2})(?:ST|ND|RD|TH)?,?\s+)?'?(\d{4}|\d{2})\b`)
+	// "1993-11-12", "1993-11": already ISO
+	reISODate = regexp.MustCompile(`\b(\d{4})-(\d{1,2})(?:-\d{1,2})?\b`)
 	// "10-31-86", "03/17/1987": month, day, year (US order)
 	reFullDate = regexp.MustCompile(`\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4}|\d{2})\b`)
 	// "01/85", "1/1985", "11-92"
@@ -21,22 +24,27 @@ var (
 	// "HALLOWEEN 1987", "CHRISTMAS '92", "XMAS 1990"
 	reHoliday = regexp.MustCompile(`(?i)\b(HALLOWEEN|CHRISTMAS|X-?MAS|NEW YEAR'?S?|VALENTINE'?S?|EASTER|THANKSGIVING|INDEPENDENCE DAY|4TH OF JULY|ST\.? PATRICK'?S?(?: DAY)?)\b[^0-9]{0,12}'?(\d{4}|\d{2})\b`)
 	// a year on its own: "1989", "(C) 1989", "CHRISTMAS ALBUM 1991" is caught above
-	reBareYear = regexp.MustCompile(`\b(19[89]\d|20[0-2]\d)\b`)
+	reBareYear = regexp.MustCompile(`\b(198[5-9]|199\d|20[0-2]\d)\b`)
 )
 
 var holidayMonth = map[string]int{"HALLOWEEN": 10, "CHRISTMAS": 12, "XMAS": 12, "X-MAS": 12, "NEW YEAR": 1,
 	"VALENTINE": 2, "EASTER": 4, "THANKSGIVING": 11, "INDEPENDENCE DAY": 7, "4TH OF JULY": 7, "ST PATRICK": 3}
 
-// fullYear turns "85" into 1985 and checks the year is a SID's (1982 on).
+// fullYear turns "87" into 1987 ("13" into 2013: the CGSC still grows) and
+// checks the year is a Sidplayer song's: 1985 (Sidplayer's first year) on.
 func fullYear(s string) (int, bool) {
 	y, err := strconv.Atoi(s)
 	if err != nil {
 		return 0, false
 	}
 	if len(s) == 2 {
-		y += 1900
+		if y >= 85 {
+			y += 1900
+		} else {
+			y += 2000
+		}
 	}
-	return y, y >= 1982 && y <= 2030
+	return y, y >= 1985 && y <= time.Now().Year()
 }
 
 func ym(y, m int) string {
@@ -64,6 +72,12 @@ func lineDate(l string) string {
 					return ym(y, mo)
 				}
 			}
+		}
+	}
+	if m := reISODate.FindStringSubmatch(u); m != nil {
+		mo, _ := strconv.Atoi(m[2])
+		if y, ok := fullYear(m[1]); ok && mo >= 1 && mo <= 12 {
+			return ym(y, mo)
 		}
 	}
 	if m := reMonthYear.FindStringSubmatch(u); m != nil {

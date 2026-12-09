@@ -30,6 +30,7 @@ func runCLI(args []string) int {
 	keyfile := fs.String("keyfile", "", "a file holding the server's access key")
 	work := fs.String("work", "", "folder for backups, saved answers and requests.log")
 	scan := fs.Bool("scan", false, "scan the folders first")
+	noMatch := fs.Bool("nomatch", false, "only scan; don't look anything up")
 	all := fs.Bool("all", false, "with no folders named: every folder of the archive, not only those with an index.csv")
 	redo := fs.Bool("redo", false, "Retry Unmatched: look up review and none songs again")
 	auto := fs.Bool("auto", false, "Redo Automatic Matches")
@@ -90,7 +91,9 @@ func runCLI(args []string) int {
 	if *scan {
 		a.scanJob(folders, false)(ctx)
 	}
-	a.matchJob(folders, *redo, *auto)(ctx)
+	if !*noMatch {
+		a.matchJob(folders, *redo, *auto)(ctx)
+	}
 	a.mb.save()
 	a.logf("Done in %s.", time.Since(start).Round(time.Second))
 	return 0
