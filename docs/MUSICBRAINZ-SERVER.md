@@ -26,9 +26,19 @@ The requests it makes, all of which must work:
 | `/ws/2/work/<mbid>?inc=artist-rels&fmt=json` | composer and lyricist, when the line above didn't include them |
 | `/ws/2/artist/<mbid>?inc=genres&fmt=json` | the artist's genre, when the recording has none |
 
-Answers must be exactly what MusicBrainz.org's own web service returns for the same request. CGSC Indexer reads
-`401`/`403` as "the access key was refused", `502`/`503`/`504` or no answer as "out of reach", and then falls back to
-MusicBrainz.org for five minutes.
+Answers must be exactly what MusicBrainz.org's own web service returns for the same request. No pacing is needed:
+CGSC Indexer sends lookups without delay, 3 songs at once. How it reads errors:
+
+- No answer within 30 seconds: slow. The request is tried again up to 3 times (after about 1, 3 and 10 seconds).
+- Connection refused, `502` or `504`: out of reach.
+- `401`/`403`: the access key was refused. Matching stops with a message; it never falls back to MusicBrainz.org.
+- `503`/`429`: busy. It waits (as long as `Retry-After` asks) and asks again.
+
+A request that still fails is asked of MusicBrainz.org instead. After 3 failures in a row (or if the search index
+is empty), every lookup goes to MusicBrainz.org, and CGSC Indexer checks the server every 30 seconds with
+`/ws/2/artist/b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d?fmt=json` (or the "Yesterday" search below, for an empty index),
+switching back as soon as it answers. Each request is logged, with the server that answered, its status and time,
+in `%APPDATA%\cgsc-indexer\requests.log`.
 
 A check that the server is ready (the Settings page's **Test Connection** button sends the same):
 

@@ -199,15 +199,28 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 			}
 		}
 		a.dataMu.Unlock()
-		a.logf("Looking up %d songs on MusicBrainz (one every second or two).", len(list))
+		// your own server takes several lookups at once; MusicBrainz.org one
+		// at a time (its pace is kept in one place, so extra workers just wait)
+		workers := 1
+		if a.mb.UsingOwn() {
+			workers = 3
+			a.logf("Looking up %d songs on your MusicBrainz server, 3 at a time.", len(list))
+		} else {
+			a.logf("Looking up %d songs on MusicBrainz.org (one lookup every 1.5 seconds or so).", len(list))
+		}
 		counts := map[string]int{}
-		fails := 0
-		for i, t := range list {
-			if ctx.Err() != nil {
-				a.logf("Stopped. The songs not reached yet stay pending.")
-				break
+		var cmu sync.Mutex
+		fails, next, done := 0, 0, 0
+		stopped := false
+		stop := func(msg string) {
+			cmu.Lock()
+			if !stopped {
+				stopped = true
+				a.logf("%s", msg)
 			}
-			a.progress(i, len(list))
+			cmu.Unlock()
+		}
+		one := func(t todo) {
 			a.dataMu.Lock()
 			rows, _ := readCSV(filepath.Join(root, filepath.FromSlash(t.folder), IndexName))
 			var row Row
@@ -218,7 +231,7 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 			}
 			a.dataMu.Unlock()
 			if row == nil {
-				continue
+				return
 			}
 			work := Row{}
 			for k, v := range row {
@@ -231,7 +244,8 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 			}
 			err := a.mb.MatchRow(work, retry)
 			// MusicBrainz busy (503) or out of reach: pause on this song and ask
-			// again, for as long as it takes (Stop still works)
+			// again, for as long as it takes (Stop still works). An error never
+			// makes a song "none": it stays as it was (pending stays pending).
 			for backoff := 5 * time.Second; err != nil && ctx.Err() == nil; {
 				ue, busy := isUnavailable(err)
 				if !busy {
@@ -259,22 +273,27 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 				}
 			}
 			if ctx.Err() != nil {
-				a.logf("Stopped. The songs not reached yet stay pending.")
-				break
+				return
 			}
+			if isKeyError(err) {
+				stop("Stopped: " + err.Error() + ".")
+				return
+			}
+			cmu.Lock()
+			defer cmu.Unlock()
 			if err != nil {
 				fails++
-				a.logf("%s: %v (skipped; it stays pending)", t.file, err)
-				if fails >= 5 {
+				a.logf("%s: %v (skipped; it stays %s)", t.file, err, map[bool]string{true: "pending", false: "as it was"}[row["MATCH"] == "" || row["MATCH"] == MatchPending])
+				if fails >= 5 && !stopped {
+					stopped = true
 					a.logf("Stopped after 5 errors in a row.")
-					break
 				}
-				continue
+				return
 			}
 			fails = 0
 			if wasAuto && work["MATCH"] != MatchAuto {
 				counts["kept"]++ // nothing better found: the earlier match stays
-				continue
+				return
 			}
 			if wasAuto && work["MB_ID"] != row["MB_ID"] {
 				counts["changed"]++
@@ -291,6 +310,32 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 			a.mu.Lock()
 			a.job.Message = fmt.Sprintf("%s: %s", t.file, work["MATCH"])
 			a.mu.Unlock()
+		}
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					cmu.Lock()
+					if stopped || ctx.Err() != nil || next >= len(list) {
+						cmu.Unlock()
+						return
+					}
+					t := list[next]
+					next++
+					a.progress(done, len(list))
+					cmu.Unlock()
+					one(t)
+					cmu.Lock()
+					done++
+					cmu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+		if ctx.Err() != nil {
+			a.logf("Stopped. The songs not reached yet stay as they were (pending ones stay pending).")
 		}
 		a.progress(len(list), len(list))
 		a.dataMu.Lock()

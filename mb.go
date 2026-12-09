@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"net"
 	"encoding/json"
 	"math/rand"
 	"strconv"
@@ -36,8 +38,11 @@ type MB struct {
 
 	cfgMu        sync.Mutex
 	Server, Key  string    // your own MusicBrainz server, and its access key ("" = MusicBrainz.org)
-	ownDownUntil time.Time // yours was out of reach: MusicBrainz.org until then
+	homeFails    int       // your server's failed requests in a row
+	homeOff      bool      // failed over to MusicBrainz.org until your server answers again
+	homeGen      int       // which failover the checking goroutine belongs to
 	canaryAt     time.Time // when yours last found "Yesterday" (its search index works)
+	logMu        sync.Mutex
 	MinScore     int       // automatic matches need this MusicBrainz score or more
 	Notify       func(string)
 }
@@ -99,41 +104,156 @@ func (m *MB) fetchCached(path string, q url.Values, fresh bool) ([]byte, error) 
 	}
 	m.cacheMu.Unlock()
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	var body []byte
 	var err error
+	save := true
 	if own, okey := m.ownServer(); own != "" {
-		body, err = m.fetch(own+path+"?"+q.Encode(), okey)
-		if _, down := isUnavailable(err); down {
-			// your server is out of reach: use MusicBrainz.org for a few minutes
-			m.ownDownUntil = time.Now().Add(5 * time.Minute)
-			m.note("Your MusicBrainz server isn't answering (" + err.Error() + "); using MusicBrainz.org for now.")
-			body, err = m.politeFetch(mbBase + path + "?" + q.Encode())
-		} else if err == nil && path == "/recording" && q.Has("query") && emptySearch(body) && !m.ownSearchWorks(own, okey) {
+		body, err = m.fromHome(own+path+"?"+q.Encode(), okey)
+		switch {
+		case err == nil && path == "/recording" && q.Has("query") && emptySearch(body) && !m.ownSearchWorks(own, okey):
 			// found nothing, and its search index is empty too (still loading,
 			// or being rebuilt): ask MusicBrainz.org instead of calling it "none"
-			m.cfgMu.Lock()
-			m.ownDownUntil = time.Now().Add(5 * time.Minute)
-			m.cfgMu.Unlock()
-			m.note("Your MusicBrainz server's search index is empty (loading or being rebuilt); using MusicBrainz.org for now.")
-			body, err = m.politeFetch(mbBase + path + "?" + q.Encode())
+			m.failOver("its search index is empty (loading or being rebuilt)", true)
+			body, err = m.orgFetch(path, q)
+		case err == nil:
+			// your server answers in a fraction of a second, so its answers
+			// aren't saved (the whole CGSC's would fill gigabytes)
+			save = false
+		case isKeyError(err):
+			return nil, err // never fall back: the key needs fixing
+		default:
+			if _, down := isUnavailable(err); down {
+				m.homeFailed(err)
+				body, err = m.orgFetch(path, q) // this request from MusicBrainz.org
+			}
 		}
 	} else {
-		body, err = m.politeFetch(mbBase + path + "?" + q.Encode())
+		body, err = m.orgFetch(path, q)
 	}
 	if err != nil {
 		return nil, err
 	}
-	m.cacheMu.Lock()
-	m.cache[key] = string(body)
-	m.dirty++
-	m.cacheMu.Unlock()
-	if m.dirty >= 25 {
-		go m.save()
+	if save {
+		m.cacheMu.Lock()
+		m.cache[key] = string(body)
+		m.dirty++
+		d := m.dirty
+		m.cacheMu.Unlock()
+		if d >= 25 {
+			go m.save()
+		}
 	}
 	return body, nil
 }
+
+// orgFetch asks MusicBrainz.org, one request at a time at its polite pace.
+func (m *MB) orgFetch(path string, q url.Values) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.politeFetch(mbBase + path + "?" + q.Encode())
+}
+
+// ---------------------------------------------------------------- your server
+
+// fromHome asks your own server, with no pacing (several at once are fine).
+// A request that times out is tried again 3 times (after about 1, 3 and 10
+// seconds), since a cold server can be slow; a server that can't be reached,
+// or answers 502/504, isn't.
+func (m *MB) fromHome(u, key string) ([]byte, error) {
+	delays := homeRetryDelays
+	for i := 0; ; i++ {
+		body, err := m.fetch(u, key)
+		if err == nil {
+			m.homeOK()
+			return body, nil
+		}
+		ue, ok := isUnavailable(err)
+		if !ok || i >= len(delays) || (ue.kind != kindSlow && ue.kind != kindBusy) {
+			return nil, err
+		}
+		wait := delays[i] + time.Duration(rand.Int63n(int64(delays[i]/2)))
+		if ue.retryAfter > wait {
+			wait = ue.retryAfter
+		}
+		time.Sleep(wait)
+	}
+}
+
+var homeRetryDelays = []time.Duration{time.Second, 3 * time.Second, 10 * time.Second}
+
+// homeOK and homeFailed keep count of your server's failures in a row. After
+// 3, lookups go to MusicBrainz.org until a check every 30 seconds finds your
+// server answering again. Before that, only the failed request itself goes to
+// MusicBrainz.org.
+func (m *MB) homeOK() {
+	m.cfgMu.Lock()
+	m.homeFails = 0
+	m.cfgMu.Unlock()
+}
+
+func (m *MB) homeFailed(err error) {
+	m.cfgMu.Lock()
+	m.homeFails++
+	n := m.homeFails
+	m.cfgMu.Unlock()
+	if n >= 3 {
+		m.failOver("it failed 3 times in a row ("+err.Error()+")", false)
+	} else {
+		m.note(fmt.Sprintf("Your MusicBrainz server: %v. Asking MusicBrainz.org for this one.", err))
+	}
+}
+
+// failOver sends lookups to MusicBrainz.org and starts checking your server
+// every 30 seconds (with the "Yesterday" search when its index was empty, else
+// with a quick artist lookup), switching back as soon as it answers.
+func (m *MB) failOver(why string, index bool) {
+	m.cfgMu.Lock()
+	if m.homeOff {
+		m.cfgMu.Unlock()
+		return
+	}
+	m.homeOff = true
+	m.homeGen++
+	gen, server, key := m.homeGen, wsBase(m.Server), m.Key
+	m.cfgMu.Unlock()
+	m.note("Your MusicBrainz server isn't usable: " + why + ". Using MusicBrainz.org (one lookup every 1.5 s) and checking your server every 30 seconds.")
+	go func() {
+		for {
+			time.Sleep(probeEvery)
+			m.cfgMu.Lock()
+			stale := m.homeGen != gen || !m.homeOff
+			m.cfgMu.Unlock()
+			if stale {
+				return
+			}
+			var ok bool
+			if index {
+				body, err := m.fetch(server+"/recording?"+canaryQuery.Encode(), key)
+				ok = err == nil && !emptySearch(body)
+			} else {
+				_, err := m.fetch(server+probePath, key)
+				ok = err == nil
+			}
+			if ok {
+				m.cfgMu.Lock()
+				if m.homeGen == gen {
+					m.homeOff, m.homeFails = false, 0
+					if index {
+						m.canaryAt = time.Now()
+					}
+				}
+				m.cfgMu.Unlock()
+				m.note("Your MusicBrainz server is answering again; using it.")
+				return
+			}
+		}
+	}()
+}
+
+var probeEvery = 30 * time.Second
+
+// probePath is a cheap lookup (The Beatles) for checking your server is back.
+const probePath = "/artist/b10bbbfc-cf9e-42e0-be17-e2c3e1d2600d?fmt=json"
 
 // emptySearch tells whether a recording search found nothing.
 func emptySearch(body []byte) bool {
@@ -148,29 +268,37 @@ func emptySearch(body []byte) bool {
 var canaryQuery = url.Values{"query": {`recording:"Yesterday" AND artist:"The Beatles"`}, "limit": {"1"}, "fmt": {"json"}}
 
 // ownSearchWorks checks (at most every 2 minutes) that your server's search
-// index has songs in it. Called with m.mu held.
+// index has songs in it.
 func (m *MB) ownSearchWorks(own, key string) bool {
-	if time.Since(m.canaryAt) < 2*time.Minute {
+	m.cfgMu.Lock()
+	recent := time.Since(m.canaryAt) < 2*time.Minute
+	m.cfgMu.Unlock()
+	if recent {
 		return true
 	}
 	body, err := m.fetch(own+"/recording?"+canaryQuery.Encode(), key)
 	if err != nil || emptySearch(body) {
 		return false
 	}
+	m.cfgMu.Lock()
 	m.canaryAt = time.Now()
+	m.cfgMu.Unlock()
 	return true
 }
 
 // ownServer returns your server's ws/2 address and access key, unless none is
-// set or it was out of reach a moment ago.
+// set or lookups have failed over to MusicBrainz.org.
 func (m *MB) ownServer() (string, string) {
 	m.cfgMu.Lock()
 	defer m.cfgMu.Unlock()
-	if m.Server == "" || time.Now().Before(m.ownDownUntil) {
+	if m.Server == "" || m.homeOff {
 		return "", ""
 	}
 	return wsBase(m.Server), m.Key
 }
+
+// UsingOwn tells whether lookups go to your own server right now.
+func (m *MB) UsingOwn() bool { s, _ := m.ownServer(); return s != "" }
 
 // wsBase turns what someone typed ("mb.example.com", "https://mb.example.com/")
 // into the web-service address.
@@ -206,10 +334,18 @@ func (m *MB) politeFetch(u string) ([]byte, error) {
 }
 
 // fetch makes one request; key, if set, goes as "Authorization: Bearer <key>".
+// Every request goes in requests.log: which server, the answer and the time.
 func (m *MB) fetch(u, key string) ([]byte, error) {
+	start := time.Now()
+	body, status, err := m.fetch1(u, key)
+	m.logRequest(u, status, time.Since(start), err)
+	return body, err
+}
+
+func (m *MB) fetch1(u, key string) ([]byte, int, error) {
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "application/json")
@@ -218,32 +354,88 @@ func (m *MB) fetch(u, key string) ([]byte, error) {
 	}
 	resp, err := m.client.Do(req)
 	if err != nil {
-		return nil, &unavailableError{msg: "can't be reached: " + shortNetErr(err)}
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			return nil, 0, &unavailableError{msg: "didn't answer within 30 seconds", kind: kindSlow}
+		}
+		return nil, 0, &unavailableError{msg: "can't be reached: " + shortNetErr(err), kind: kindDown}
 	}
-	body, _ := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	switch {
-	case resp.StatusCode == 503 || resp.StatusCode == 429 || resp.StatusCode == 502 || resp.StatusCode == 504:
-		ue := &unavailableError{msg: fmt.Sprintf("MusicBrainz is busy (%d)", resp.StatusCode)}
+	if err != nil {
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			return nil, resp.StatusCode, &unavailableError{msg: "didn't finish answering within 30 seconds", kind: kindSlow}
+		}
+		return nil, resp.StatusCode, &unavailableError{msg: "the answer was cut off: " + shortNetErr(err), kind: kindDown}
+	}
+	switch c := resp.StatusCode; {
+	case c == 503 || c == 429:
+		ue := &unavailableError{msg: fmt.Sprintf("MusicBrainz is busy (%d)", c), kind: kindBusy}
 		if ra, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && ra > 0 {
 			ue.retryAfter = time.Duration(ra) * time.Second
 		}
-		return nil, ue
-	case resp.StatusCode == 401 || resp.StatusCode == 403:
-		return nil, fmt.Errorf("the server refused the access key (%d)", resp.StatusCode)
-	case resp.StatusCode == 404:
-		return nil, fmt.Errorf("not found")
-	case resp.StatusCode != 200:
-		return nil, fmt.Errorf("MusicBrainz answered %d", resp.StatusCode)
+		return nil, c, ue
+	case c == 502 || c == 504:
+		return nil, c, &unavailableError{msg: fmt.Sprintf("the server's gateway answered %d", c), kind: kindDown}
+	case c == 401 || c == 403:
+		return nil, c, &keyError{c}
+	case c == 404:
+		return nil, c, fmt.Errorf("not found")
+	case c != 200:
+		return nil, c, fmt.Errorf("MusicBrainz answered %d", c)
 	}
-	return body, nil
+	return body, 200, nil
+}
+
+// keyError: your server refused the access key. Lookups stop (and don't go
+// to MusicBrainz.org instead) until it's fixed in Settings.
+type keyError struct{ code int }
+
+func (e *keyError) Error() string {
+	return fmt.Sprintf("your MusicBrainz server refused the access key (%d). Check it in Settings", e.code)
+}
+
+func isKeyError(err error) bool {
+	var k *keyError
+	return errors.As(err, &k)
+}
+
+// logRequest adds a line to requests.log (next to the saved answers):
+// time, server, status or error, milliseconds, the request. When it passes
+// 5 MB it becomes requests.old.log and a new one starts.
+func (m *MB) logRequest(u string, status int, took time.Duration, err error) {
+	if m.path == "" {
+		return
+	}
+	host, what := "musicbrainz.org", u
+	if pu, e := url.Parse(u); e == nil {
+		host = pu.Host
+		what = strings.TrimPrefix(pu.Path, "/ws/2") + "?" + pu.RawQuery
+	}
+	res := fmt.Sprint(status)
+	if err != nil {
+		res = fmt.Sprintf("%d %v", status, err)
+	}
+	line := fmt.Sprintf("%s  %s  %s  %d ms  %s\r\n", time.Now().Format("2006-01-02 15:04:05"), host, res, took.Milliseconds(), what)
+	m.logMu.Lock()
+	defer m.logMu.Unlock()
+	p := filepath.Join(filepath.Dir(m.path), "requests.log")
+	if fi, e := os.Stat(p); e == nil && fi.Size() > 5<<20 {
+		os.Rename(p, filepath.Join(filepath.Dir(m.path), "requests.old.log"))
+	}
+	if f, e := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); e == nil {
+		f.WriteString(line)
+		f.Close()
+	}
 }
 
 // SetServer chooses your own MusicBrainz server ("" = MusicBrainz.org).
 func (m *MB) SetServer(server, key string) {
 	m.cfgMu.Lock()
 	m.Server, m.Key = strings.TrimSpace(server), strings.TrimSpace(key)
-	m.ownDownUntil = time.Time{}
+	m.homeOff, m.homeFails = false, 0
+	m.homeGen++
 	m.cfgMu.Unlock()
 }
 
@@ -290,10 +482,17 @@ func (m *MB) slower() {
 // worth waiting and asking again, unlike a real error.
 type unavailableError struct {
 	msg        string
+	kind       int           // kindBusy, kindSlow or kindDown
 	retryAfter time.Duration // what MusicBrainz asked for, if it said
 }
 
 func (e *unavailableError) Error() string { return e.msg }
+
+const (
+	kindBusy = iota // 503 or 429: wait (as long as it asks) and ask again
+	kindSlow        // no answer within 30 seconds
+	kindDown        // can't be reached, or its gateway answered 502/504
+)
 
 func isUnavailable(err error) (*unavailableError, bool) {
 	ue, ok := err.(*unavailableError)

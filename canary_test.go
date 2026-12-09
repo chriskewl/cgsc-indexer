@@ -30,7 +30,7 @@ func TestEmptyOwnIndexFallsBack(t *testing.T) {
 		t.Fatalf("got %v %v, want the MusicBrainz.org answer", recs, err)
 	}
 	if s, _ := m.ownServer(); s != "" {
-		t.Fatal("own server should be set aside for a few minutes")
+		t.Fatal("own server should be set aside until it answers again")
 	}
 }
 

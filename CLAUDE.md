@@ -46,9 +46,14 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   ($FE value count). Pairing rules in `listSongs`. CROP = the PI crop byte (0 middle x60, 1 left x0, 2 right
   x120, same as sidamp-android's `C64ArtRenderer.squareArt`); `autoCrop` picks it for loose pictures, a chosen
   crop is kept while the picture stays the same.
-- Own MusicBrainz server (Settings): address + access key, sent as `Authorization: Bearer <key>`; no pacing; out
-  of reach -> MusicBrainz.org for 5 minutes. The server brief is `docs/MUSICBRAINZ-SERVER.md` (Chris's WAN Proxmox,
-  musicbrainz-docker behind Caddy). The cache is keyed without the server, so answers are shared.
+- Own MusicBrainz server (Settings): address + access key, sent as `Authorization: Bearer <key>`; no pacing, Match
+  runs 3 songs at once. Errors (`fetch1`): timeout = slow (retried 3x after ~1/3/10 s), refused/502/504 = down,
+  401/403 = `keyError` (stop, never fall back), 503/429 = busy (wait, honor Retry-After). A failed request goes to
+  MusicBrainz.org on its own; 3 failures in a row (or an empty search index, found by the "Yesterday" canary)
+  fail over until a check every 30 s (`probePath`, or the canary) answers. An error never makes a song "none": it
+  stays as it was. Every request is logged to `requests.log` (host, status, ms). The server brief is
+  `docs/MUSICBRAINZ-SERVER.md` (Chris's WAN Proxmox, musicbrainz-docker behind Caddy). Only MusicBrainz.org's
+  answers are cached (keyed without the server); your server's aren't (the CGSC's would be gigabytes).
 - Settings (`%APPDATA%\cgsc-indexer\settings.json`): archive, mbServer, mbKey, minScore (auto-match cutoff,
   default 90), sid (default SID chip).
 - MusicBrainz.org: one request every ~1.5 s with random jitter (its limit is ~1/s per IP, averaged; going over

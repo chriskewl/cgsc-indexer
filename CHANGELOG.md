@@ -27,6 +27,12 @@ First release.
   afresh instead of reusing the saved answers (so your own, newer server gets its say).
 - If your own server's search index is empty (still loading, or being rebuilt), searches go to MusicBrainz.org
   for a few minutes instead of marking songs No Match; Test Connection says so too.
+- Your own MusicBrainz server: no pacing and 3 songs looked up at once. A slow answer (30 s) is tried again 3 times;
+  a failed request goes to MusicBrainz.org on its own, and only 3 failures in a row switch everything over, until a
+  check every 30 seconds finds your server answering (replaces the fixed 5-minute switch). A refused access key
+  stops Match with a message instead of falling back. Your server's answers aren't saved (they're fast, and the
+  whole CGSC's would fill gigabytes). Every request is logged in requests.log: server, status, time.
+- An error never marks a song No Match: it stays as it was (pending stays pending), for the next Match to redo.
 - Smarter matching: the original studio recording wins over compilations, live, demo, remix, karaoke and
   re-recorded versions, even when they score 100 (ranked by: title and artist agree, then original-ness, then the
   earliest first release, then score; 100 results from your own server, 50 from MusicBrainz.org). The album is the
