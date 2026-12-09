@@ -19,7 +19,7 @@ const ticksPerSecond = 60
 
 var Columns = []string{
 	"FILE", "SOURCE", "PARTS", "PART_FILES", "FL", "VIDEO", "LYRICS",
-	"TK", "TI", "AR", "AL", "YR", "RD", "GN", "BP", "CO", "LY", "AN", "SY",
+	"TK", "TI", "AR", "AL", "YR", "RD", "SD", "GN", "BP", "CO", "LY", "AN", "SY",
 	"LN", "ME", "LENGTH", "MX", "PI", "CROP", "PIC", "PIC_ALT", "PU", "WR",
 	"MUS_MD5", "TEXT", "Q_TITLE", "Q_ARTIST", "MATCH", "MATCH_DATE", "MB_ID", "MB_TYPE", "MB_SCORE",
 	"SIG", "STATUS", "IDX",
@@ -28,9 +28,9 @@ var Columns = []string{
 // RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
 // columns, lengths...). A row with an older IDX is rebuilt on the next scan,
 // keeping its matches and typed tags, even if the song's files are unchanged.
-const RowVersion = "7"
+const RowVersion = "8"
 
-var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "GN", "BP", "CO", "LY", "AN", "SY"}
+var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "SD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
 // MATCH values
 const (
@@ -171,12 +171,50 @@ var (
 
 type songGuess struct {
 	title, artist string
+	titleLine     int    // which line of the text holds the title (-1: none)
+	byLine        string // an artist named on the title's own second line
 	original      bool
 	origBy        string // an original's writer, when its text names one
 }
 
+// reFileMark finds what file names add to a title: "-Alt-", "_Remix",
+// "_ExtWds", "_Stereo".
+var reFileMark = regexp.MustCompile(`(?i)([_\-]+(alt|remix|rmx|ext ?wds|extwds|xwds|wds|stereo|mono)[_\-]*)+$`)
+
+// letterSpaced tells a title written with its letters apart ("S U N D O W N").
+func letterSpaced(l string) bool {
+	f := strings.Fields(l)
+	if len(f) < 4 {
+		return false
+	}
+	one := 0
+	for _, w := range f {
+		if len(norm(w)) <= 1 {
+			one++
+		}
+	}
+	return one*10 >= len(f)*7
+}
+
+// wordsWithin tells whether a line is the file's title with at most two
+// more words ("KISSING A FOOL" for Kissing_Fool), and no credit.
+func wordsWithin(title, line string) bool {
+	fw, lw := strings.Fields(strings.ToLower(title)), strings.Fields(strings.ToLower(line))
+	if len(fw) < 2 || len(lw) <= len(fw) || len(lw)-len(fw) > 2 || reByName.MatchString(line) {
+		return false
+	}
+	j := 0
+	for _, w := range lw {
+		if j < len(fw) && norm(w) == norm(fw[j]) {
+			j++
+		}
+	}
+	return j == len(fw)
+}
+
 func fileTitle(base string) string {
-	t := rePartSfx.ReplaceAllString(base, "")
+	t := reFileMark.ReplaceAllString(base, "")
+	t = rePartSfx.ReplaceAllString(t, "")
 	t = reFileTag.ReplaceAllString(t, " ")
 	t = strings.ReplaceAll(t, "_", " ")
 	return titleCase(strings.ToUpper(strings.TrimSpace(t)))
@@ -216,23 +254,57 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	g := songGuess{}
 	ft := fileTitle(base)
 	fn := norm(ft)
-	titleIdx := -1
+	titleIdx, titleEnd := -1, -1
 	for i, l := range lines {
 		ln := norm(l)
 		if ln == "" || reCredit.MatchString(l) {
 			continue
 		}
 		if ln == fn {
-			titleIdx = i
-			g.title = l // same words as the file name, with the punctuation back
+			titleIdx, titleEnd = i, i
+			if !letterSpaced(l) {
+				g.title = l // same words as the file name, with the punctuation back
+			}
+			break
+		}
+		// a title split over two lines: "IT WOULD TAKE" / "A STRONG, STRONG MAN"
+		if len(ln) >= 3 && strings.HasPrefix(fn, ln) && i+1 < len(lines) {
+			rest, nl := fn[len(ln):], lines[i+1]
+			if nn := norm(nl); rest != "" && strings.HasPrefix(nn, rest) {
+				titleIdx, titleEnd = i, i+1
+				if nn == rest {
+					g.title = l + " " + nl
+				} else if m := reByName.FindStringSubmatch(nl); m != nil {
+					// "LOOKING FOR BY U2": the line goes on to name the artist
+					g.byLine = m[1]
+					var got string
+					for _, w := range strings.Fields(nl) {
+						if norm(got) == rest {
+							break
+						}
+						got += " " + w
+					}
+					if norm(got) == rest {
+						g.title = l + got
+					}
+				}
+				break
+			}
+		}
+		// the title with a word or two the file name leaves out:
+		// "THROWING IT ALL AWAY" for Throwing_it_Away
+		if wordsWithin(ft, l) {
+			titleIdx, titleEnd = i, i
+			g.title = l
 			break
 		}
 		if (len(fn) >= 5 && strings.Contains(ln, fn) && len(ln) <= len(fn)*3) ||
 			(len(ln) >= 6 && strings.Contains(fn, ln) && len(ln)*10 >= len(fn)*6) {
-			titleIdx = i // the title line, but with extra words: keep the file name
+			titleIdx, titleEnd = i, i // the title line, but with extra words: keep the file name
 			break
 		}
 	}
+	g.titleLine = titleIdx
 	if g.title == "" {
 		g.title = ft
 	}
@@ -269,7 +341,7 @@ func guessSong(lines []string, base, arranger string) songGuess {
 		if g.artist != "" {
 			break
 		}
-		if i == titleIdx || reCredit.MatchString(l) {
+		if (titleIdx >= 0 && i >= titleIdx && i <= titleEnd) || reCredit.MatchString(l) {
 			continue
 		}
 		if m := reBy.FindStringSubmatch(l); m != nil {
@@ -282,7 +354,10 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	}
 	// else the line right after the title (or after a subtitle under it), if
 	// it looks like a name
-	for j := titleIdx + 1; g.artist == "" && titleIdx >= 0 && j < len(lines) && j <= titleIdx+2; j++ {
+	if g.artist == "" && g.byLine != "" {
+		g.artist = g.byLine
+	}
+	for j := titleEnd + 1; g.artist == "" && titleIdx >= 0 && j < len(lines) && j <= titleEnd+2; j++ {
 		l := lines[j]
 		if reNotArtist.MatchString(l) {
 			continue // "(TILL IT'S GONE)", "FROM BEETLEJUICE": look at the next line
@@ -410,9 +485,9 @@ func songCredits(lines []string, arranger string) (lyricist, composer, syncedBy 
 // wdsCredits reads the credits a .WDS lyrics file carries: who made it
 // ("EXTENDED WORDS BY CPR", "WDS BY JON RAFALAK") and, sometimes, the original
 // lyricist ("LYRICS BY RUTH WRIGHT").
-func wdsCredits(wds []byte, arranger string) (lyricist, syncedBy string) {
-	// in a .WDS, $00 ends a line like $0D does (it doesn't end the text, as
-	// in a .MUS title card)
+// wdsLines reads a .WDS's text: $00 ends a line like $0D does (it doesn't
+// end the text, as in a .MUS title card).
+func wdsLines(wds []byte) []string {
 	text := make([]byte, len(wds))
 	for i, b := range wds {
 		if b == 0x00 {
@@ -420,7 +495,11 @@ func wdsCredits(wds []byte, arranger string) (lyricist, syncedBy string) {
 		}
 		text[i] = b
 	}
-	lines := petsciiLines(text)
+	return petsciiLines(text)
+}
+
+func wdsCredits(wds []byte, arranger string) (lyricist, syncedBy string) {
+	lines := wdsLines(wds)
 	ly, _, sy := songCredits(lines, arranger)
 	if sy == "" {
 		for i, l := range lines {
@@ -708,6 +787,13 @@ func buildRowMus(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 		}
 		r["SY"] = cleanTag(sy)
 	}
+	// SD: the card's date, else the .WDS's (lyrics were often added later)
+	r["SD"] = sidDate(mi.lines, g.titleLine)
+	if r["SD"] == "" && lyrics {
+		if wds, err := os.ReadFile(filepath.Join(dir, sf.files[".wds"])); err == nil {
+			r["SD"] = sidDate(wdsLines(wds), -1)
+		}
+	}
 	if g.original {
 		// an original: whoever SIDranged it wrote and performed it, unless the
 		// text names someone else
@@ -849,6 +935,12 @@ func buildRowSax(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 	g := guessSong(lines, sf.base, arrangerFor(rel))
 	if r["TI"] == "" {
 		r["TI"] = cleanTag(g.title)
+	}
+	if v, ok := normalizeSD(r["SD"]); ok {
+		r["SD"] = v // the .SAX's own, in the spec's form
+	}
+	if r["SD"] == "" {
+		r["SD"] = sidDate(lines, g.titleLine)
 	}
 	r["Q_TITLE"] = r["TI"]
 	r["Q_ARTIST"] = r["AR"]

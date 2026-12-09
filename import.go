@@ -150,6 +150,9 @@ func importIndexes(root string, data []byte, apply bool, scan func(rel string) e
 				for _, c := range importCols {
 					m[c] = cleanTagCol(c, t[c])
 				}
+				if v, ok := normalizeSD(m["SD"]); ok {
+					m["SD"] = v
+				}
 				if t["CROP"] != "" && t["PIC"] == m["PIC"] { // their chosen crop, for the same picture
 					m["CROP"] = t["CROP"]
 				}

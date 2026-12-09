@@ -875,6 +875,16 @@ func (a *App) routes() *http.ServeMux {
 			httpErr(w, err, 400)
 			return
 		}
+		if v, ok := b.Tags["SD"]; ok {
+			if _, good := normalizeSD(v); !good {
+				httpErr(w, fmt.Errorf("SID Date %q isn't a date: type it like 03/1987, March 1987 or 1987", v), 400)
+				return
+			}
+		}
+		if v := strings.TrimSpace(b.Tags["RD"]); v != "" && !reRD.MatchString(v) {
+			httpErr(w, fmt.Errorf("Released %q must be a date like 2026-12-09 (year-month-day)", v), 400)
+			return
+		}
 		a.dataMu.Lock()
 		defer a.dataMu.Unlock()
 		row, err := updateRow(a.root(), rel, b.File, b.Source, func(r Row) {
@@ -883,6 +893,7 @@ func (a *App) routes() *http.ServeMux {
 					r[t] = cleanTag(v)
 				}
 			}
+			r["SD"], _ = normalizeSD(r["SD"]) // checked before: always readable here
 			switch b.Match {
 			case MatchManual, MatchOriginal, MatchNone, MatchReview:
 				r["MATCH"], r["MATCH_DATE"] = b.Match, matchDate()

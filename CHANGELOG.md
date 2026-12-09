@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- New column **SD**, the SID date (.SAX spec, "Dates"): when the arrangement came out, read from its title card
+  (else its .WDS; a .SAX's own SD wins), as `YYYY-MM`, or `YYYY` when only the year is known. Month names,
+  abbreviations, misspellings and numbers all count ("JAN. '85", "01/85", "10-31-86", "MARCH 17, 1987");
+  two-digit years are 19xx; Halloween is 10, Christmas 12. Shown in the review screen as SID Date (typing
+  "03/1987" or "March 1987" saves 1987-03; something that isn't a date is refused) and as an optional column.
+  Released (RD) must be a `YYYY-MM-DD` date. Rows refresh on the next Scan (format version 8), keeping matches.
+- Reading the title card: a title split over two lines ("IT WOULD TAKE" / "A STRONG, STRONG MAN"), a title
+  written with its letters apart ("S U N D O W N"), a title with a word the file name leaves out ("KISSING A
+  FOOL" for Kissing_Fool), and file-name additions ("-Alt-", "_Remix", "_ExtWds") are all read right.
 - Finding the original: when the first 25 results hold no original studio recording, or the best one may not be
   the first, a second search asks for official album/single/EP recordings (and ones released earlier); music
   videos, early versions, alternates, outtakes and "2009 mix"es count as other versions; the artist alone ranks
