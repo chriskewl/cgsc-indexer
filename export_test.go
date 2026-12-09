@@ -61,7 +61,7 @@ func TestImportReconcile(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(zipPath)
-	s, err := analyzeImport(mine, data, "")
+	s, err := analyzeImport(mine, data, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestChangesThreeWay(t *testing.T) {
 	cur := []Row{{"FILE": "S1", "SOURCE": "MUS", "MATCH": "manual", "AL": "New Album", "MUS_MD5": "1"},
 		{"FILE": "S2", "SOURCE": "MUS", "MATCH": "auto", "BP": "126", "MUS_MD5": "2"}}
 	writeCSV(filepath.Join(root, "A", IndexName), Columns, cur)
-	s, err := analyzeImport(root, data, "")
+	s, err := analyzeImport(root, data, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,5 +145,47 @@ func TestBetterMatch(t *testing.T) {
 		if got := betterMatch(old, c.nw); got != c.want {
 			t.Errorf("%v: %v", c.nw, got)
 		}
+	}
+}
+
+// Deciding halfway: what's decided stays, and turned-down offers aren't asked again.
+func TestResumeImport(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "CGSC")
+	os.MkdirAll(filepath.Join(root, "A"), 0755)
+	writeCSV(filepath.Join(root, "A", IndexName), Columns, []Row{
+		{"FILE": "S1", "SOURCE": "MUS", "MATCH": "auto", "TI": "One <<>>", "MUS_MD5": "1"},
+		{"FILE": "S2", "SOURCE": "MUS", "MATCH": "auto", "TI": "Two .", "MUS_MD5": "2"},
+		{"FILE": "S3", "SOURCE": "MUS", "MATCH": "auto", "TI": "Three", "MUS_MD5": "3"}})
+	p := &proposals{by: "check"}
+	p.add("A", Row{"FILE": "S1", "SOURCE": "MUS", "MUS_MD5": "1", "TI": "One <<>>"}, Row{"TI": "One"})
+	p.add("A", Row{"FILE": "S2", "SOURCE": "MUS", "MUS_MD5": "2", "TI": "Two ."}, Row{"TI": "Two"})
+	p.add("A", Row{"FILE": "S3", "SOURCE": "MUS", "MUS_MD5": "3", "TI": "Three"}, Row{"TI": "Three (reprise)"})
+	zp, _ := p.write(filepath.Join(dir, "c.zip"))
+	data, _ := os.ReadFile(zp)
+	s, _ := analyzeImport(root, data, "", nil)
+	if len(s.Conflicts) != 3 {
+		t.Fatalf("%d conflicts", len(s.Conflicts))
+	}
+	kept := map[string]bool{}
+	for _, c := range s.Conflicts {
+		var d Decision
+		switch c.File {
+		case "S1":
+			d = Decision{Mode: "theirs"}
+		case "S3":
+			d = Decision{Mode: "mine"}
+		default:
+			continue // stopped before S2
+		}
+		dec, only := map[string]Decision{c.Key: d}, map[string]bool{c.Key: true}
+		for _, k := range s.keptFields(dec, only) {
+			kept[k] = true
+		}
+		s.applyOnly(root, dec, only, nil, "")
+	}
+	s2, _ := analyzeImport(root, data, "", kept)
+	if len(s2.Conflicts) != 1 || s2.Conflicts[0].File != "S2" || s2.KeptBefore != 1 {
+		t.Fatalf("%d conflicts, kept before %d: %+v", len(s2.Conflicts), s2.KeptBefore, s2.Conflicts)
 	}
 }

@@ -390,6 +390,37 @@ func betterMatch(old, nw Row) bool {
 	return oy == "" || ny < oy
 }
 
+// loadKept reads the suggestions turned down before (import-kept.json).
+func (a *App) loadKept() map[string]bool {
+	m := map[string]bool{}
+	var l []string
+	if d, err := os.ReadFile(filepath.Join(a.cfgDir, "import-kept.json")); err == nil {
+		json.Unmarshal(d, &l)
+	}
+	for _, k := range l {
+		m[k] = true
+	}
+	return m
+}
+
+// saveKept adds suggestions turned down to import-kept.json.
+func (a *App) saveKept(add []string) {
+	if len(add) == 0 {
+		return
+	}
+	m := a.loadKept()
+	for _, k := range add {
+		m[k] = true
+	}
+	l := make([]string, 0, len(m))
+	for k := range m {
+		l = append(l, k)
+	}
+	sort.Strings(l)
+	d, _ := json.MarshalIndent(l, "", " ")
+	os.WriteFile(filepath.Join(a.cfgDir, "import-kept.json"), d, 0644)
+}
+
 // ---------------------------------------------------------------- HTTP
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -609,7 +640,7 @@ func (a *App) routes() *http.ServeMux {
 		me := a.settings.Name
 		a.mu.Unlock()
 		a.dataMu.Lock()
-		sess, err := analyzeImport(root, data, me)
+		sess, err := analyzeImport(root, data, me, a.loadKept())
 		a.dataMu.Unlock()
 		if err != nil {
 			httpErr(w, err, 400)
@@ -652,6 +683,7 @@ func (a *App) routes() *http.ServeMux {
 		me := a.settings.Name
 		a.mu.Unlock()
 		a.dataMu.Lock()
+		a.saveKept(sess.keptFields(b.Decisions, nil))
 		rep, err := sess.apply(root, b.Decisions, scan, filepath.Join(a.cfgDir, "import-log.csv"), me)
 		if err == nil {
 			writeFolders(root)
@@ -694,6 +726,40 @@ func (a *App) routes() *http.ServeMux {
 			return
 		}
 		writeJSON(w, map[string]bool{"ok": a.web.show(b.URL, b.X, b.Y, b.W, b.H)})
+	})
+	// one conflict decided: applied right away, so stopping halfway keeps the
+	// work done (and a suggestion turned down isn't asked again)
+	mux.HandleFunc("/api/import/decide", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			ID, Key  string
+			Decision Decision
+		}
+		if err := readBody(r, &b); err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		sessMu.Lock()
+		sess := sessions[b.ID]
+		sessMu.Unlock()
+		if sess == nil {
+			httpErr(w, fmt.Errorf("that import was already finished or cancelled: pick the file again"), 400)
+			return
+		}
+		root := a.root()
+		dec := map[string]Decision{b.Key: b.Decision}
+		only := map[string]bool{b.Key: true}
+		a.dataMu.Lock()
+		a.saveKept(sess.keptFields(dec, only))
+		_, err := sess.applyOnly(root, dec, only, func(string) error { return nil }, filepath.Join(a.cfgDir, "import-log.csv"))
+		a.dataMu.Unlock()
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		sessMu.Lock()
+		sess.decided[b.Key] = true
+		sessMu.Unlock()
+		writeJSON(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("/api/import/cancel", func(w http.ResponseWriter, r *http.Request) {
 		sessMu.Lock()

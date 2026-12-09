@@ -1008,6 +1008,7 @@ function rcSummary() {
   let h = '<div class="rcsum"><p>Importing ' + what + ": " + plural(s.songs, "song", "songs") + " you have.</p><ul>";
   if (s.fills) h += "<li>" + plural(s.fills, "blank", "blanks") + " in " + plural(s.fillSongs, "song", "songs") + " will be filled in.</li>";
   if (s.same) h += "<li>" + plural(s.same, "song is", "songs are") + " the same as yours.</li>";
+  if (s.keptBefore) h += "<li>" + plural(s.keptBefore, "suggestion", "suggestions") + " you turned down before: not asked again.</li>";
   if (s.verifiedSet) h += "<li>" + plural(s.verifiedSet, "song", "songs") + " will be marked Verified by the curator.</li>";
   if (s.toScan && s.toScan.length) h += "<li>" + plural(s.toScan.length, "of your folders isn't", "of your folders aren't") + " scanned yet: scanned first.</li>";
   if (s.different) h += "<li>" + plural(s.different, "song has", "songs have") + " the same name but different music: left alone.</li>";
@@ -1071,7 +1072,7 @@ function rcReview(i) {
   mark();
   if (rcFollow) rcWeb();
   $("rcFoot").innerHTML = (i ? '<button onclick="rcStep(-1)">Back</button>' : "") + '<span class="sp"></span>' +
-    '<button onclick="rcDecide(\'mine\')">Keep Mine</button><button onclick="rcDecide(\'theirs\')">Take Theirs</button>' +
+    '<span class="muted" style="margin-right:8px">Each choice is saved as you go.</span><button onclick="rcDecide(\'mine\')">Keep Mine</button><button onclick="rcDecide(\'theirs\')">Take Theirs</button>' +
     '<button class="primary" onclick="rcDecide(\'edit\')" title="Keep what the Keep column shows: any mix of yours, theirs and your own typing">Keep As Shown</button>';
 }
 // The search opens in a window of its own beside this one (Google and the
@@ -1098,7 +1099,7 @@ function rcPlay(b) {
   a.play().catch(() => {}); b.textContent = "Playing…"; a.onended = () => b.textContent = "Play";
 }
 function rcStep(d) { rcReview(Math.max(0, Math.min(rc.list.length - 1, rc.i + d))); }
-function rcDecide(mode) {
+async function rcDecide(mode) {
   const c = rc.list[rc.i];
   if (mode === "edit") {
     const values = {};
@@ -1106,6 +1107,11 @@ function rcDecide(mode) {
     rc.dec[c.key] = {mode, values};
   } else rc.dec[c.key] = {mode};
   const rest = $("rcRest") && $("rcRest").checked;
+  // saved right away: stopping halfway keeps what's decided
+  try {
+    await api("/api/import/decide", {id: rc.sess.id, key: c.key, decision: rc.dec[c.key]});
+    rc.done = (rc.done || 0) + 1;
+  } catch (e) { return toast(e.message); }
   if (rest) {
     // the same choice for the rest; Verified songs are still shown
     const m = mode === "edit" ? "theirs" : mode;
@@ -1135,7 +1141,14 @@ async function rcApply() {
     rc = null; loadFolders(); loadSongs();
   } catch (e) { toast(e.message); rcSummary(); }
 }
-function rcCancel() { if (rc) api("/api/import/cancel", {}).catch(() => {}); rcClose(); }
+function rcCancel() {
+  if (rc && rc.done) {
+    toast(plural(rc.done, "decision is", "decisions are") + " saved. Import the same file again to carry on: what you've done won't be asked again.");
+    loadFolders(); loadSongs();
+  }
+  if (rc) api("/api/import/cancel", {}).catch(() => {});
+  rcClose();
+}
 function rcClose() { rc = null; $("audio").pause(); closeModal("recon"); if (rcWebOpen) { rcWebOpen = false; api("/api/webwin", {close: true}).catch(() => {}); } }
 async function exportChanges(btn) {
   btn.disabled = true;

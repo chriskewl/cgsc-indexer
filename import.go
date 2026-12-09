@@ -113,6 +113,9 @@ type ImportSession struct {
 	ToScan      []string   `json:"toScan"`    // your folders not scanned yet (scanned first)
 	Conflicts   []Conflict `json:"conflicts"`
 	VerifiedSet int        `json:"verifiedSet"` // published catalogs: songs it marks verified
+	KeptBefore  int        `json:"keptBefore"`  // fields you kept yours for when this came in before
+	kept        map[string]bool
+	decided     map[string]bool // conflicts already applied one by one
 	fills       []fill
 	theirs      map[string]*theirSong
 	raw         []byte
@@ -129,12 +132,16 @@ func songKey(folder, file, source string) string {
 
 // analyzeImport reads a zip and works out, without changing anything, what
 // would fill blanks and what would conflict with your catalog.
-func analyzeImport(root string, data []byte, me string) (*ImportSession, error) {
+// keptKey names one suggestion someone turned down: the song, the field and
+// the value offered. The same offer isn't asked again.
+func keptKey(songKey, field, val string) string { return songKey + "|" + field + "|" + val }
+
+func analyzeImport(root string, data []byte, me string, kept map[string]bool) (*ImportSession, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, fmt.Errorf("that isn't a zip file")
 	}
-	s := &ImportSession{theirs: map[string]*theirSong{}, raw: data}
+	s := &ImportSession{theirs: map[string]*theirSong{}, raw: data, kept: kept, decided: map[string]bool{}}
 	b := make([]byte, 8)
 	rand.Read(b)
 	s.ID = hex.EncodeToString(b)
@@ -344,11 +351,19 @@ func (s *ImportSession) compare(root string) {
 					}
 					if mv == "" || mv == MatchPending {
 						if verified {
+							if s.kept[keptKey(k, f, t.vals["MATCH"]+"/"+t.vals["MB_ID"])] {
+								s.KeptBefore++
+								continue
+							}
 							c.Fields = append(c.Fields, CField{Name: f, Label: fieldLabel[f], Mine: matchSummary(m), Theirs: matchSummary(t.vals)})
 						} else {
 							s.fills = append(s.fills, fill{k, folder, t.file, t.source, f, tv, t.by})
 							fills++
 						}
+						continue
+					}
+					if s.kept[keptKey(k, f, t.vals["MATCH"]+"/"+t.vals["MB_ID"])] {
+						s.KeptBefore++
 						continue
 					}
 					cf := CField{Name: f, Label: fieldLabel[f], Mine: matchSummary(m), Theirs: matchSummary(t.vals)}
@@ -371,6 +386,10 @@ func (s *ImportSession) compare(root string) {
 				if mv == "" && !verified {
 					s.fills = append(s.fills, fill{k, folder, t.file, t.source, f, cleanTagCol(f, tv), t.by})
 					fills++
+					continue
+				}
+				if s.kept[keptKey(k, f, cleanTagCol(f, tv))] {
+					s.KeptBefore++ // turned down before: not asked again
 					continue
 				}
 				cf := CField{Name: f, Label: fieldLabel[f], Mine: mv, Theirs: cleanTagCol(f, tv)}
@@ -424,6 +443,44 @@ type ApplyReport struct {
 // apply writes the fills and the decisions, folder by folder, each index.csv
 // backed up first, and adds a line per changed field to the import log.
 func (s *ImportSession) apply(root string, decisions map[string]Decision, scan func(rel string) error, logPath, me string) (ApplyReport, error) {
+	return s.applyOnly(root, decisions, nil, scan, logPath)
+}
+
+// keptFields lists, for the conflicts decided, the offers turned down (yours
+// kept), so the same offer isn't asked again next time.
+func (s *ImportSession) keptFields(decisions map[string]Decision, only map[string]bool) []string {
+	var out []string
+	for _, c := range s.Conflicts {
+		if only != nil && !only[c.Key] {
+			continue
+		}
+		d, ok := decisions[c.Key]
+		if !ok || s.decided[c.Key] && only == nil {
+			continue
+		}
+		t := s.theirs[c.Key]
+		for _, cf := range c.Fields {
+			keep := d.Mode == "mine" || d.Mode == ""
+			if d.Mode == "edit" {
+				ev, has := d.Values[cf.Name]
+				keep = !has || ev == cf.Mine || (cf.Name == "MATCH" && ev != "theirs")
+			}
+			if !keep {
+				continue
+			}
+			v := cf.Theirs
+			if cf.Name == "MATCH" && t != nil {
+				v = t.vals["MATCH"] + "/" + t.vals["MB_ID"]
+			}
+			out = append(out, keptKey(c.Key, cf.Name, v))
+		}
+	}
+	return out
+}
+
+// applyOnly applies the decisions; with only set, just those conflicts (one
+// decided in the Reconcile screen, applied right away) and no fills.
+func (s *ImportSession) applyOnly(root string, decisions map[string]Decision, only map[string]bool, scan func(rel string) error, logPath string) (ApplyReport, error) {
 	var rep ApplyReport
 	type edit struct {
 		vals   map[string]string
@@ -443,6 +500,9 @@ func (s *ImportSession) apply(root string, decisions map[string]Decision, scan f
 		return e
 	}
 	for _, f := range s.fills {
+		if only != nil {
+			break
+		}
 		e := get(f.folder, f.key, f.by)
 		e.vals[f.field] = f.val
 		if f.field == "MATCH" {
@@ -451,6 +511,9 @@ func (s *ImportSession) apply(root string, decisions map[string]Decision, scan f
 		rep.Filled++
 	}
 	for _, c := range s.Conflicts {
+		if (only != nil && !only[c.Key]) || (only == nil && s.decided[c.Key]) {
+			continue // not this time, or applied already
+		}
 		d, ok := decisions[c.Key]
 		if !ok || d.Mode == "mine" || d.Mode == "" {
 			rep.Kept++
@@ -487,7 +550,7 @@ func (s *ImportSession) apply(root string, decisions map[string]Decision, scan f
 		}
 	}
 	// a published catalog's Verified marks come in with it
-	if s.Published {
+	if s.Published && only == nil {
 		for k, t := range s.theirs {
 			if t.vals["VERIFIED"] == "Y" {
 				get(t.folder, k, t.by).vals["VERIFIED"] = "Y"
