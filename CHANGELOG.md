@@ -49,6 +49,8 @@ First release.
 - Song list: click any column heading to sort by it (again to reverse, a third time for the folder's order);
   the choice is remembered. New Match Date column (`MATCH_DATE` in index.csv): when the match was last set, by a
   lookup or by hand.
+- Song list: drag a heading's right edge to resize its column (remembered; double-click the edge for the default
+  width). Text too long for a column ends in "…" and shows in full on hover.
 - Song list: right-click the headings to choose which columns show (remembered). Besides the usual ones: File,
   Genre, Composer, Lyricist, Arranger, Synced By, Matched To (Recording or Composition), Score, Searched Title,
   Searched Artist and Source. "Default Columns" puts them back.

@@ -70,7 +70,10 @@
   .songs th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
   .songs th.sortable:hover { color: var(--text, #fff); }
   .songs tr:hover td { background: #222838; }
-  .songs td { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  .songs table.fixed { table-layout: fixed; }
+  .songs td, .songs th { overflow: hidden; text-overflow: ellipsis; }
+  .songs th .rz { position: absolute; top: 0; right: -4px; width: 9px; height: 100%; cursor: col-resize; z-index: 2; }
+  .songs th .rz:hover, .songs th .rz.on { background: linear-gradient(to right, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
   .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; background: var(--panel2); border: 1px solid var(--line); }
   .m-auto { color: var(--ok); border-color: #2f5a42; }
   .m-manual { color: var(--accent); border-color: #34446c; }
@@ -545,35 +548,59 @@ function songCount() {
 const picName = s => s.PI ? (s.PI == 1 ? "Koala" : s.PI == 2 ? "Doodle" : "Picture") + (s.SOURCE === "SAX" ? " (in .SAX)" : "") + (s.PIC_ALT ? " +" + s.PIC_ALT.split(";").length : "") : "";
 const mss = v => { const m = /^(\d+):(\d+)$/.exec(v || ""); return m ? +m[1] * 60 + +m[2] : null; };
 const COLS = [
-  {k: "FOLDER", h: "Folder", multi: true, key: s => s.FOLDER, td: s => "<td class='muted'>" + esc(s.FOLDER) + "</td>"},
-  {k: "TI", h: "Title", key: s => s.TI || s.FILE, td: s => `<td title="${esc(s.FILE)}">${esc(s.TI || s.FILE)}</td>`},
-  {k: "AR", h: "Artist", key: s => s.AR, td: s => `<td>${esc(s.AR)}</td>`},
-  {k: "AL", h: "Album", key: s => s.AL, td: s => `<td>${esc(s.AL)}</td>`},
-  {k: "YR", h: "Year", key: s => s.YR, td: s => `<td>${esc(s.YR)}</td>`},
-  {k: "PARTS", h: "Parts", key: s => +s.PARTS || null, td: s => `<td>${s.PARTS == 1 ? "mono" : s.PARTS == 2 ? "stereo" : esc(s.PARTS) + " SIDs"}</td>`},
-  {k: "LYRICS", h: "Lyrics", key: s => s.LYRICS ? 1 : null, td: s => `<td>${s.LYRICS ? "✓" : ""}</td>`},
-  {k: "PI", h: "Picture", key: picName, td: s => `<td>${picName(s)}</td>`},
-  {k: "LENGTH", h: "Length", key: s => mss(s.LENGTH), td: s => `<td>${esc(s.LENGTH)}</td>`},
-  {k: "MATCH", h: "Match", key: s => s.MATCH || "pending", td: s => `<td><span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span></td>`},
-  {k: "MATCH_DATE", h: "Match Date", key: s => s.MATCH_DATE, td: s => `<td class="muted" style="white-space:nowrap">${esc(s.MATCH_DATE)}</td>`},
-  {k: "STATUS", h: "Status", key: s => s.STATUS, td: s => `<td class="${s.STATUS === "OK" ? "muted" : "bad"}" title="${esc(s.STATUS)}">${esc(s.STATUS)}</td>`},
+  {k: "FOLDER", w: 150, h: "Folder", multi: true, key: s => s.FOLDER, td: s => "<td class='muted'>" + esc(s.FOLDER) + "</td>"},
+  {k: "TI", w: 220, h: "Title", key: s => s.TI || s.FILE, td: s => `<td title="${esc(s.FILE)}">${esc(s.TI || s.FILE)}</td>`},
+  {k: "AR", w: 160, h: "Artist", key: s => s.AR, td: s => `<td>${esc(s.AR)}</td>`},
+  {k: "AL", w: 180, h: "Album", key: s => s.AL, td: s => `<td>${esc(s.AL)}</td>`},
+  {k: "YR", w: 58, h: "Year", key: s => s.YR, td: s => `<td>${esc(s.YR)}</td>`},
+  {k: "PARTS", w: 72, h: "Parts", key: s => +s.PARTS || null, td: s => `<td>${s.PARTS == 1 ? "mono" : s.PARTS == 2 ? "stereo" : esc(s.PARTS) + " SIDs"}</td>`},
+  {k: "LYRICS", w: 58, h: "Lyrics", key: s => s.LYRICS ? 1 : null, td: s => `<td>${s.LYRICS ? "✓" : ""}</td>`},
+  {k: "PI", w: 110, h: "Picture", key: picName, td: s => `<td>${picName(s)}</td>`},
+  {k: "LENGTH", w: 68, h: "Length", key: s => mss(s.LENGTH), td: s => `<td>${esc(s.LENGTH)}</td>`},
+  {k: "MATCH", w: 84, h: "Match", key: s => s.MATCH || "pending", td: s => `<td><span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span></td>`},
+  {k: "MATCH_DATE", w: 132, h: "Match Date", key: s => s.MATCH_DATE, td: s => `<td class="muted" style="white-space:nowrap">${esc(s.MATCH_DATE)}</td>`},
+  {k: "STATUS", w: 110, h: "Status", key: s => s.STATUS, td: s => `<td class="${s.STATUS === "OK" ? "muted" : "bad"}" title="${esc(s.STATUS)}">${esc(s.STATUS)}</td>`},
   // hidden until chosen (right-click a heading)
-  {k: "FILE", h: "File", off: true, key: s => s.FILE, td: s => `<td class="muted">${esc(s.FILE)}</td>`},
-  {k: "GN", h: "Genre", off: true, key: s => s.GN, td: s => `<td>${esc(s.GN)}</td>`},
-  {k: "CO", h: "Composer", off: true, key: s => s.CO, td: s => `<td>${esc(s.CO)}</td>`},
-  {k: "LY", h: "Lyricist", off: true, key: s => s.LY, td: s => `<td>${esc(s.LY)}</td>`},
-  {k: "AN", h: "Arranger", off: true, key: s => s.AN, td: s => `<td>${esc(s.AN)}</td>`},
-  {k: "SY", h: "Synced By", off: true, key: s => s.SY, td: s => `<td>${esc(s.SY)}</td>`},
-  {k: "MB_TYPE", h: "Matched To", off: true, key: s => s.MB_TYPE, td: s => `<td>${esc(s.MB_TYPE === "work" ? "Composition" : s.MB_TYPE === "recording" ? "Recording" : "")}</td>`},
-  {k: "MB_SCORE", h: "Score", off: true, key: s => s.MB_SCORE === "" || s.MB_SCORE === undefined ? null : +s.MB_SCORE, td: s => `<td>${esc(s.MB_SCORE)}</td>`},
-  {k: "Q_TITLE", h: "Searched Title", off: true, key: s => s.Q_TITLE, td: s => `<td>${esc(s.Q_TITLE)}</td>`},
-  {k: "Q_ARTIST", h: "Searched Artist", off: true, key: s => s.Q_ARTIST, td: s => `<td>${esc(s.Q_ARTIST)}</td>`},
-  {k: "SOURCE", h: "Source", off: true, key: s => s.SOURCE, td: s => `<td>${esc(s.SOURCE)}</td>`},
+  {k: "FILE", w: 170, h: "File", off: true, key: s => s.FILE, td: s => `<td class="muted">${esc(s.FILE)}</td>`},
+  {k: "GN", w: 110, h: "Genre", off: true, key: s => s.GN, td: s => `<td>${esc(s.GN)}</td>`},
+  {k: "CO", w: 150, h: "Composer", off: true, key: s => s.CO, td: s => `<td>${esc(s.CO)}</td>`},
+  {k: "LY", w: 150, h: "Lyricist", off: true, key: s => s.LY, td: s => `<td>${esc(s.LY)}</td>`},
+  {k: "AN", w: 140, h: "Arranger", off: true, key: s => s.AN, td: s => `<td>${esc(s.AN)}</td>`},
+  {k: "SY", w: 140, h: "Synced By", off: true, key: s => s.SY, td: s => `<td>${esc(s.SY)}</td>`},
+  {k: "MB_TYPE", w: 110, h: "Matched To", off: true, key: s => s.MB_TYPE, td: s => `<td>${esc(s.MB_TYPE === "work" ? "Composition" : s.MB_TYPE === "recording" ? "Recording" : "")}</td>`},
+  {k: "MB_SCORE", w: 62, h: "Score", off: true, key: s => s.MB_SCORE === "" || s.MB_SCORE === undefined ? null : +s.MB_SCORE, td: s => `<td>${esc(s.MB_SCORE)}</td>`},
+  {k: "Q_TITLE", w: 180, h: "Searched Title", off: true, key: s => s.Q_TITLE, td: s => `<td>${esc(s.Q_TITLE)}</td>`},
+  {k: "Q_ARTIST", w: 150, h: "Searched Artist", off: true, key: s => s.Q_ARTIST, td: s => `<td>${esc(s.Q_ARTIST)}</td>`},
+  {k: "SOURCE", w: 70, h: "Source", off: true, key: s => s.SOURCE, td: s => `<td>${esc(s.SOURCE)}</td>`},
 ];
 // which columns show: remembered; the defaults are the ones without "off"
 let colShown = {};
 try { colShown = JSON.parse(localStorage.getItem("columns") || "{}") || {}; } catch (e) {}
 const isShown = c => colShown[c.k] !== undefined ? colShown[c.k] : !c.off;
+// column widths: dragged by the edge of a heading, remembered; double-click
+// the edge for the default
+let colWidth = {};
+try { colWidth = JSON.parse(localStorage.getItem("colwidths") || "{}") || {}; } catch (e) {}
+const widthOf = c => colWidth[c.k] || c.w || 120;
+let resizing = false;
+function startResize(ev, k) {
+  ev.preventDefault(); ev.stopPropagation();
+  const th = ev.target.closest("th"), table = th.closest("table");
+  const col = table.querySelector(`col[data-k="${k}"]`), c = COLS.find(c => c.k === k);
+  const x0 = ev.clientX, w0 = widthOf(c), t0 = table.offsetWidth;
+  ev.target.classList.add("on"); resizing = true;
+  const move = e => {
+    const w = Math.max(40, w0 + e.clientX - x0);
+    colWidth[k] = w; col.style.width = w + "px"; table.style.width = (t0 + w - w0) + "px";
+  };
+  const up = () => {
+    document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up);
+    ev.target.classList.remove("on");
+    try { localStorage.setItem("colwidths", JSON.stringify(colWidth)); } catch (e) {}
+    setTimeout(() => resizing = false, 0); // the click that ends a drag doesn't sort
+  };
+  document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+}
 function columnMenu(ev) {
   ev.preventDefault();
   closeColumnMenu();
@@ -590,10 +617,16 @@ function columnMenu(ev) {
     if (!COLS.some(c => isShown(c) && !c.multi)) { colShown[cb.dataset.k] = true; cb.checked = true; return toast("Keep at least one column."); }
     saveColumns(); renderSongs(true);
   });
-  $("cmReset").onclick = () => { colShown = {}; saveColumns(); renderSongs(true); closeColumnMenu(); };
+  $("cmReset").onclick = () => { colShown = {}; colWidth = {}; saveColumns();
+    try { localStorage.setItem("colwidths", "{}"); } catch (e) {} renderSongs(true); closeColumnMenu(); };
   m.onmousedown = e => e.stopPropagation();
   m.oncontextmenu = e => e.preventDefault();
 }
+// a cell too narrow for its text shows it all on hover
+document.addEventListener("mouseover", e => {
+  const td = e.target.closest && e.target.closest(".songs td");
+  if (td && !td.title && td.scrollWidth > td.clientWidth) td.title = td.textContent.trim();
+});
 function closeColumnMenu() { const m = $("colmenu"); if (m) m.remove(); }
 function saveColumns() { try { localStorage.setItem("columns", JSON.stringify(colShown)); } catch (e) {} }
 document.addEventListener("mousedown", closeColumnMenu);
@@ -624,10 +657,17 @@ function renderSongs(keepView) {
   if (!songs.length) { $("songs").innerHTML = '<div class="empty">' + (checked.size ? "Not scanned yet. Press Scan." : "Tick a folder to see its songs.") + "</div>"; return; }
   if (!view.length) { $("songs").innerHTML = '<div class="empty">No songs match.</div>'; return; }
   const cols = COLS.filter(c => isShown(c) && (!c.multi || checked.size > 1));
-  $("songs").innerHTML = "<table><thead><tr>" + cols.map(c => `<th class="sortable" data-k="${c.k}" title="Sort by ${c.h}. Right-click to choose the columns">${c.h}${sortBy.k === c.k ? (sortBy.dir === 1 ? " ▲" : " ▼") : ""}</th>`).join("") +
+  const total = cols.reduce((n, c) => n + widthOf(c), 0);
+  $("songs").innerHTML = `<table class="fixed" style="width:${total}px"><colgroup>` + cols.map(c => `<col data-k="${c.k}" style="width:${widthOf(c)}px">`).join("") +
+    "</colgroup><thead><tr>" + cols.map(c => `<th class="sortable" data-k="${c.k}" title="Sort by ${c.h}. Drag the edge to resize; right-click to choose the columns">${c.h}${sortBy.k === c.k ? (sortBy.dir === 1 ? " ▲" : " ▼") : ""}<span class="rz" data-k="${c.k}" title="Drag to resize; double-click for the default width"></span></th>`).join("") +
     "</tr></thead><tbody>" + view.map((s, i) => `<tr data-i="${i}">` + cols.map(c => c.td(s)).join("") + "</tr>").join("") + "</tbody></table>";
   $("songs").querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = () => openSong(+tr.dataset.i));
-  $("songs").querySelectorAll("th[data-k]").forEach(th => th.onclick = () => setSort(th.dataset.k));
+  $("songs").querySelectorAll("th[data-k]").forEach(th => th.onclick = e => { if (!resizing && !e.target.classList.contains("rz")) setSort(th.dataset.k); });
+  $("songs").querySelectorAll("th .rz").forEach(h => {
+    h.onmousedown = e => startResize(e, h.dataset.k);
+    h.ondblclick = e => { e.stopPropagation(); delete colWidth[h.dataset.k];
+      try { localStorage.setItem("colwidths", JSON.stringify(colWidth)); } catch (x) {} renderSongs(true); };
+  });
   $("songs").querySelector("thead").oncontextmenu = columnMenu;
 }
 
