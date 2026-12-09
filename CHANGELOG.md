@@ -42,6 +42,9 @@ First release.
   score setting (MusicBrainz scores "Gloria Estefan and Miami Sound Machine" lower for "Miami Sound Machine").
 - If your server's work search isn't working (its work index not loaded) while the rest answers, pieces are
   matched to recordings for the time being, without counting against the server.
+- Settings, Share Your Catalog: "Export Index Files…" packs every index.csv and the folders.csv into a zip beside
+  the archive (`CGSC_index_2026-12-08.zip`), under the archive's folder name with its folders as they are, so it
+  unzips straight into someone else's collection (like CGSC_pics). "Show in Explorer" points to it.
 - Command line, for batch runs: `cgsc-indexer match -archive DIR -server URL -keyfile FILE [-scan] [-redo] [-auto]
   [-since "DATE"] [folder ...]`.
 - An error never marks a song No Match: it stays as it was (pending stays pending), for the next Match to redo.

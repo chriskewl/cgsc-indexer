@@ -543,13 +543,35 @@ func (a *App) routes() *http.ServeMux {
 			"minScore": out.MinScore, "sid": out.SID, "onClose": out.OnClose, "hasTray": hasTray()})
 	})
 	mux.HandleFunc("/api/openfolder", func(w http.ResponseWriter, r *http.Request) {
+		var b struct{ Select string }
+		readBody(r, &b)
 		root := a.root()
 		if root == "" || runtime.GOOS != "windows" {
 			httpErr(w, fmt.Errorf("no archive folder"), 400)
 			return
 		}
-		exec.Command("explorer", root).Start()
+		if b.Select != "" && filepath.Dir(filepath.Clean(b.Select)) == filepath.Dir(filepath.Clean(root)) {
+			exec.Command("explorer", explorerSelectArg(b.Select)).Start() // an export, beside the archive
+		} else {
+			exec.Command("explorer", root).Start()
+		}
 		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/api/export", func(w http.ResponseWriter, r *http.Request) {
+		root := a.root()
+		if root == "" {
+			httpErr(w, fmt.Errorf("choose the archive folder first"), 400)
+			return
+		}
+		a.dataMu.Lock()
+		dest, n, err := exportIndexes(root)
+		a.dataMu.Unlock()
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		a.logf("Exported %d index files to %s.", n, dest)
+		writeJSON(w, map[string]any{"path": dest, "files": n})
 	})
 	mux.HandleFunc("/api/mbtest", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ Server, Key string }

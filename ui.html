@@ -378,6 +378,11 @@
         <span><b>Quit</b><br><span class="muted">Closing the window stops CGSC Indexer.</span></span></label>
       </div>
 
+      <h3>Share Your Catalog</h3>
+      <div class="srow"><button onclick="exportIndexes(this)">Export Index Files…</button>
+        <span class="muted">Packs every folder's index.csv, and folders.csv, into a zip beside the archive, folders and all. Whoever gets it unzips it where their CGSC folder is.</span></div>
+      <div class="srow" id="exportNote" style="display:none"><span id="exportText"></span><button id="exportShow">Show in Explorer</button></div>
+
       <h3>Playback</h3>
       <div class="srow"><label for="defSid">Start songs on the</label>
         <select id="defSid"><option value="8580">8580</option><option value="6581">6581</option></select><span class="muted">SID chip</span></div>
@@ -941,6 +946,16 @@ document.addEventListener("click", e => {
   api("/api/openurl", {url: a.href}).catch(() => window.open(a.href, "_blank"));
 });
 // ---- settings ----
+async function exportIndexes(btn) {
+  btn.disabled = true;
+  try {
+    const r = await api("/api/export", {});
+    $("exportText").textContent = "✓ " + r.files + " files in " + r.path;
+    $("exportShow").onclick = () => api("/api/openfolder", {select: r.path}).catch(e => toast(e.message));
+    $("exportNote").style.display = "";
+  } catch (e) { toast(e.message); }
+  btn.disabled = false;
+}
 async function openSettings() {
   try {
     const st = await api("/api/settings");

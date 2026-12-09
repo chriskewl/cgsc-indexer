@@ -32,6 +32,8 @@ By Chris Kewl. More at [chriskewl.com](https://chriskewl.com).
   the larger work it's part of.
 - **Review screen:** step through the unmatched songs, read their text, see their picture, listen, search
   MusicBrainz yourself and pick the right recording, or type the tags in. Mark original compositions as such.
+- **Shares the catalog:** Settings, Export Index Files packs every index.csv (and folders.csv) into one zip with
+  the folders as they are, ready to unzip into someone else's collection.
 - **Plays songs** with SIDAmp's own Sidplayer engine (ported from SIDAmp for Android), in stereo, on an emulated
   8580 or 6581.
 - **Rescans only what changed:** new, edited and deleted songs are found by their files' size and date, and
