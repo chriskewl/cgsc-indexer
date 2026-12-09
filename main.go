@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"bytes"
 	"strconv"
 	"context"
@@ -556,6 +557,44 @@ func (a *App) routes() *http.ServeMux {
 			exec.Command("explorer", root).Start()
 		}
 		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/api/import", func(w http.ResponseWriter, r *http.Request) {
+		root := a.root()
+		if root == "" {
+			httpErr(w, fmt.Errorf("choose the archive folder first"), 400)
+			return
+		}
+		data, err := io.ReadAll(io.LimitReader(r.Body, 512<<20))
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		apply := r.URL.Query().Get("apply") == "1"
+		var lengths *SongLengths
+		scan := func(rel string) error {
+			if lengths == nil {
+				if p := findSongLengths(root); p != "" {
+					lengths = loadSongLengths(p)
+				}
+			}
+			_, err := scanFolder(root, rel, lengths, false)
+			return err
+		}
+		a.dataMu.Lock()
+		rep, err := importIndexes(root, data, apply, scan)
+		if apply && err == nil {
+			writeFolders(root)
+		}
+		a.dataMu.Unlock()
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		if apply {
+			a.logf("Imported: %d songs' matches taken (%d by hand), %d kept as yours, %d with different music left alone, %d folders you don't have.",
+				rep.Taken, rep.TakenByHand, rep.Kept, rep.Different, len(rep.Missing))
+		}
+		writeJSON(w, rep)
 	})
 	mux.HandleFunc("/api/export", func(w http.ResponseWriter, r *http.Request) {
 		root := a.root()

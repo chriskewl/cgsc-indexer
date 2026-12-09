@@ -45,6 +45,11 @@ First release.
 - Settings, Share Your Catalog: "Export Index Files…" packs every index.csv and the folders.csv into a zip beside
   the archive (`CGSC_index_2026-12-08.zip`), under the archive's folder name with its folders as they are, so it
   unzips straight into someone else's collection (like CGSC_pics). "Show in Explorer" points to it.
+- Settings, Share Your Catalog: "Import Index Files…" takes matches from someone's export. It shows what it would
+  do first. A song takes theirs only when it's worth more (by hand > automatic > Needs Review/No Match > pending):
+  yours made by hand are never replaced, a song whose music differs is left alone, and only tags and the match are
+  taken (your files, pictures and lengths stay as your scan read them; their crop too when the picture is the
+  same). Folders you have but haven't scanned are scanned first. Each index.csv is backed up before it changes.
 - Command line, for batch runs: `cgsc-indexer match -archive DIR -server URL -keyfile FILE [-scan] [-redo] [-auto]
   [-since "DATE"] [folder ...]`.
 - An error never marks a song No Match: it stays as it was (pending stays pending), for the next Match to redo.

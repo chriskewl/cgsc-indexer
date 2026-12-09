@@ -34,3 +34,49 @@ func TestExportIndexes(t *testing.T) {
 		t.Fatal("second export should get a new name")
 	}
 }
+
+func TestImportIndexes(t *testing.T) {
+	dir := t.TempDir()
+	mine := filepath.Join(dir, "mine", "CGSC")
+	os.MkdirAll(filepath.Join(mine, "A"), 0755)
+	os.MkdirAll(filepath.Join(mine, "Unscanned"), 0755)
+	row := func(file, match, ar, md5 string) Row {
+		return Row{"FILE": file, "SOURCE": "MUS", "MATCH": match, "AR": ar, "MUS_MD5": md5, "SIG": "s-" + file}
+	}
+	writeCSV(filepath.Join(mine, "A", IndexName), Columns, []Row{
+		row("Hand", "manual", "Mine", "1"), row("Pend", "pending", "", "2"), row("Auto", "auto", "Mine", "3"),
+		row("Diff", "pending", "", "4"), row("Rev", "review", "", "5"),
+	})
+	theirs := filepath.Join(dir, "theirs", "CGSC")
+	os.MkdirAll(filepath.Join(theirs, "A"), 0755)
+	os.MkdirAll(filepath.Join(theirs, "Elsewhere"), 0755)
+	writeCSV(filepath.Join(theirs, "A", IndexName), Columns, []Row{
+		row("Hand", "auto", "Theirs", "1"), row("Pend", "auto", "Theirs", "2"), row("Auto", "manual", "Theirs", "3"),
+		row("Diff", "manual", "Theirs", "X"), row("Rev", "none", "", "5"), row("Gone", "manual", "Theirs", "9"),
+	})
+	writeCSV(filepath.Join(theirs, "Elsewhere", IndexName), Columns, []Row{row("E", "manual", "T", "1")})
+	zipPath, _, err := exportIndexes(theirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(zipPath)
+	noScan := func(string) error { return nil }
+	rep, err := importIndexes(mine, data, false, noScan)
+	if err != nil || rep.Taken != 2 || rep.Kept != 2 || rep.Different != 1 || rep.NotHere != 1 || len(rep.Missing) != 1 {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	if _, err := importIndexes(mine, data, true, noScan); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := readCSV(filepath.Join(mine, "A", IndexName))
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r["FILE"]] = r["MATCH"] + "/" + r["AR"]
+	}
+	want := map[string]string{"Hand": "manual/Mine", "Pend": "auto/Theirs", "Auto": "manual/Theirs", "Diff": "pending/", "Rev": "review/"}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %s, want %s", k, got[k], v)
+		}
+	}
+}

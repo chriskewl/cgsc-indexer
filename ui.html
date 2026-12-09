@@ -61,6 +61,9 @@
   .songtools .title { font-weight: 600; margin-right: 8px; }
   .songs { overflow: auto; flex: 1; }
   .songs tr { cursor: pointer; }
+  .importbox { border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px; margin: 6px 0 10px; background: var(--panel2); }
+  .importbox ul { margin: 4px 0; padding-left: 20px; }
+  .importbox p { margin: 6px 0; }
   #colmenu { position: fixed; z-index: 50; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
     padding: 6px 0; box-shadow: 0 8px 24px rgba(0,0,0,.45); min-width: 190px; max-height: 80vh; overflow: auto; }
   #colmenu .cm-h { padding: 4px 14px 6px; color: var(--dim); font-size: 12px; }
@@ -369,6 +372,7 @@
       <h3>Automatic Matches</h3>
       <div class="srow"><label for="minScore">Match automatically when title and artist agree and MusicBrainz's score is at least</label>
         <input type="number" id="minScore" min="50" max="100" step="1" style="width: 70px"></div>
+      <div class="muted" style="margin-top:-4px">An original studio recording (not live or a compilation) needs 20 less: MusicBrainz scores a credit like "Gloria Estefan and Miami Sound Machine" lower for "Miami Sound Machine".</div>
 
       <div id="closeSection">
       <h3>Closing the Window</h3>
@@ -382,6 +386,13 @@
       <div class="srow"><button onclick="exportIndexes(this)">Export Index Files…</button>
         <span class="muted">Packs every folder's index.csv, and folders.csv, into a zip beside the archive, folders and all. Whoever gets it unzips it where their CGSC folder is.</span></div>
       <div class="srow" id="exportNote" style="display:none"><span id="exportText"></span><button id="exportShow">Show in Explorer</button></div>
+      <div class="srow"><button onclick="$('importFile').click()">Import Index Files…</button>
+        <input type="file" id="importFile" accept=".zip" style="display:none" onchange="importPick(this)">
+        <span class="muted">Takes matches from someone else's export. Yours made by hand are never replaced; a song takes theirs only when it's better (by hand beats automatic beats Needs Review).</span></div>
+      <div class="importbox" id="importBox" style="display:none">
+        <div id="importText"></div>
+        <div class="srow"><span style="flex:1"></span><button onclick="importCancel()">Cancel</button><button class="primary" id="importGo" onclick="importApply()">Import</button></div>
+      </div>
 
       <h3>Playback</h3>
       <div class="srow"><label for="defSid">Start songs on the</label>
@@ -946,6 +957,50 @@ document.addEventListener("click", e => {
   api("/api/openurl", {url: a.href}).catch(() => window.open(a.href, "_blank"));
 });
 // ---- settings ----
+let importData = null;
+async function importSend(apply) {
+  const r = await fetch("/api/import" + (apply ? "?apply=1" : ""), {method: "POST", headers: {"Content-Type": "application/zip"}, body: importData});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function importSummary(r, done) {
+  const n = (x, one, many) => x + " " + (x === 1 ? one : many);
+  let h = "<p>" + (done ? "<b>✓ Imported.</b> " : "") + n(r.folders, "folder", "folders") + " in the zip " + (r.folders === 1 ? "is" : "are") + " in your collection.</p><ul>";
+  h += "<li>" + (done ? "Took" : "Will take") + " the match for " + n(r.taken, "song", "songs") + (r.takenByHand ? " (" + r.takenByHand + " matched by hand)" : "") + ".</li>";
+  if (r.kept) h += "<li>" + n(r.kept, "song keeps", "songs keep") + " yours: as good or better.</li>";
+  if (r.toScan && !done) h += "<li>" + n(r.toScan, "of your folders isn't", "of your folders aren't") + " scanned yet; " + (r.toScan === 1 ? "it's" : "they're") + " scanned first (the count above assumes the same songs).</li>";
+  if (r.different) h += "<li>" + n(r.different, "song has", "songs have") + " the same name but different music: left alone.</li>";
+  if (r.notHere) h += "<li>" + n(r.notHere, "song", "songs") + " in the zip " + (r.notHere === 1 ? "isn't" : "aren't") + " in your folders.</li>";
+  if (r.missing && r.missing.length) h += `<li title="${esc(r.missing.join("\n"))}">` + n(r.missing.length, "folder", "folders") + " in the zip you don't have: skipped.</li>";
+  h += "</ul>";
+  if (!done) h += '<p class="muted">Each index.csv is backed up before it changes.</p>';
+  return h;
+}
+async function importPick(inp) {
+  const f = inp.files[0]; inp.value = "";
+  if (!f) return;
+  importData = await f.arrayBuffer();
+  try {
+    const r = await importSend(false);
+    $("importText").innerHTML = "<p><b>" + esc(f.name) + "</b></p>" + importSummary(r, false);
+    $("importGo").style.display = r.taken || r.toScan ? "" : "none";
+    if (!r.taken && !r.toScan) $("importText").innerHTML += "<p>Nothing to take: yours are as good or better.</p>";
+    $("importBox").style.display = "";
+  } catch (e) { toast(e.message); }
+}
+function importCancel() { importData = null; $("importBox").style.display = "none"; }
+async function importApply() {
+  $("importGo").disabled = true;
+  try {
+    const r = await importSend(true);
+    $("importText").innerHTML = importSummary(r, true);
+    $("importGo").style.display = "none";
+    importData = null;
+    loadFolders(); loadSongs();
+  } catch (e) { toast(e.message); }
+  $("importGo").disabled = false;
+}
 async function exportIndexes(btn) {
   btn.disabled = true;
   try {
