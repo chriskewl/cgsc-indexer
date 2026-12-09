@@ -34,7 +34,7 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   rebuilt row keeps its match and tags when the music (MUS_MD5) or the search terms are the same, and `manual` /
   `original` tags always. `index.csv` is backed up to `%APPDATA%\cgsc-indexer\backups\<date>\` before any change.
   Bump `RowVersion` (catalog.go) when rows gain columns or better readings, so old rows refresh.
-- Planned (Chris, after the current tests; agreed with SIDAmp's spec): new tag/column **SD** (SID date, ID3
+- Planned (Chris, after the current tests; in the .SAX spec since 2026-12-09, its "Dates" paragraph): new tag/column **SD** (SID date, ID3
   TXXX "SID DATE") = when the arrangement was released, from its title card, ISO 8601: `YYYY-MM`, or `YYYY` when
   only the year is known (a bare year is NOT filled out to January). Reading: "JANUARY 1985", "JAN. '85",
   "01/85", "1/85", "1/1985" -> 1985-01; a full date (10-31-86, MARCH 17, 1987) keeps month and year; misspelled
