@@ -42,10 +42,10 @@ First release.
   score setting (MusicBrainz scores "Gloria Estefan and Miami Sound Machine" lower for "Miami Sound Machine").
 - If your server's work search isn't working (its work index not loaded) while the rest answers, pieces are
   matched to recordings for the time being, without counting against the server.
-- Settings, Share Your Catalog: "Export Index Files…" packs every index.csv and the folders.csv into a zip beside
+- Settings, Files (with the archive folder): "Export Index Files…" packs every index.csv and the folders.csv into a zip beside
   the archive (`CGSC_index_2026-12-08.zip`), under the archive's folder name with its folders as they are, so it
   unzips straight into someone else's collection (like CGSC_pics). "Show in Explorer" points to it.
-- Settings, Share Your Catalog: "Import Index Files…" takes matches from someone's export. It shows what it would
+- Settings, Files: "Import Index Files…" takes matches from someone's export. It shows what it would
   do first. A song takes theirs only when it's worth more (by hand > automatic > Needs Review/No Match > pending):
   yours made by hand are never replaced, a song whose music differs is left alone, and only tags and the match are
   taken (your files, pictures and lengths stay as your scan read them; their crop too when the picture is the

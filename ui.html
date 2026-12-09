@@ -352,10 +352,21 @@
   <div class="box settings">
     <div class="dhead"><h2>Settings</h2><button onclick="closeModal('settings')">Cancel</button></div>
     <div class="dbody">
-      <h3>Archive</h3>
-      <div class="srow"><span class="spath" id="setArchive">No archive chosen</span>
-        <button onclick="closeModal('settings'); openBrowse()">Change…</button>
+      <h3>Files</h3>
+      <div class="srow"><span class="muted">Archive</span><span class="spath" id="setArchive">No archive chosen</span>
+        <button onclick="closeModal('settings'); openBrowse()">Choose Archive…</button>
         <button onclick="api('/api/openfolder', {}).catch(e => toast(e.message))">Open in Explorer</button></div>
+      <div class="srow"><button onclick="exportIndexes(this)">Export Index Files…</button>
+        <span class="muted">Packs every folder's index.csv, and folders.csv, into a zip beside the archive, folders and all. Whoever gets it unzips it where their CGSC folder is.</span></div>
+      <div class="srow" id="exportNote" style="display:none"><span id="exportText"></span><button id="exportShow">Show in Explorer</button></div>
+      <div class="srow"><button onclick="$('importFile').click()">Import Index Files…</button>
+        <input type="file" id="importFile" accept=".zip" style="display:none" onchange="importPick(this)">
+        <span class="muted">Takes matches from someone else's export. Yours made by hand are never replaced; a song takes theirs only when it's better (by hand beats automatic beats Needs Review).</span></div>
+      <div class="importbox" id="importBox" style="display:none">
+        <div id="importText"></div>
+        <div class="srow"><span style="flex:1"></span><button onclick="importCancel()">Cancel</button><button class="primary" id="importGo" onclick="importApply()">Import</button></div>
+      </div>
+
 
       <h3>MusicBrainz Server</h3>
       <label class="sradio"><input type="radio" name="mbsrv" value="official" id="mbOfficial">
@@ -380,18 +391,6 @@
         <span><b>Keep Running in the Tray</b><br><span class="muted">Click the tray icon to open the window again, or right-click it and choose Quit. Scans and matches carry on.</span></span></label>
       <label class="sradio"><input type="radio" name="onclose" value="quit" id="closeQuit">
         <span><b>Quit</b><br><span class="muted">Closing the window stops CGSC Indexer.</span></span></label>
-      </div>
-
-      <h3>Share Your Catalog</h3>
-      <div class="srow"><button onclick="exportIndexes(this)">Export Index Files…</button>
-        <span class="muted">Packs every folder's index.csv, and folders.csv, into a zip beside the archive, folders and all. Whoever gets it unzips it where their CGSC folder is.</span></div>
-      <div class="srow" id="exportNote" style="display:none"><span id="exportText"></span><button id="exportShow">Show in Explorer</button></div>
-      <div class="srow"><button onclick="$('importFile').click()">Import Index Files…</button>
-        <input type="file" id="importFile" accept=".zip" style="display:none" onchange="importPick(this)">
-        <span class="muted">Takes matches from someone else's export. Yours made by hand are never replaced; a song takes theirs only when it's better (by hand beats automatic beats Needs Review).</span></div>
-      <div class="importbox" id="importBox" style="display:none">
-        <div id="importText"></div>
-        <div class="srow"><span style="flex:1"></span><button onclick="importCancel()">Cancel</button><button class="primary" id="importGo" onclick="importApply()">Import</button></div>
       </div>
 
       <h3>Playback</h3>
