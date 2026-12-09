@@ -73,7 +73,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          name: cgsc-indexer ${{ env.APP_VERSION }}
+          name: CGSC Indexer ${{ env.APP_VERSION }}
           prerelease: ${{ contains(github.ref, 'R') || contains(github.ref, 'rc') || contains(github.ref, 'RC') }}
           generate_release_notes: true
           files: dist/cgsc-indexer-${{ env.APP_VERSION }}-windows.zip
