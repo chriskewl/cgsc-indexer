@@ -115,12 +115,26 @@ func TestClassicalCards(t *testing.T) {
 }
 
 
-// Two-digit years: '80-'99 are 19xx, '00-'79 are 20xx (Allan
-// Weseman's cards say "10/10/11": October 2011).
+// Two-digit years (.SAX spec): 20xx if that year has already come, otherwise
+// 19xx. Allan Weseman's cards say "10/10/11": October 2011.
 func TestTwoDigitYears(t *testing.T) {
-	for in, want := range map[string]string{"JAN. '85": "1985-01", "1/99": "1999-01", "1/05": "2005-01", "1/82": "", "10/10/11": "2011-10", "MARCH 2005": "2005-03"} {
+	for in, want := range map[string]string{"JAN. '85": "1985-01", "1/99": "1999-01", "1/05": "2005-01",
+		"10/10/11": "2011-10", "1/82": "1982-01", "(C) MAY '58": "1958-05", "MARCH 2005": "2005-03"} {
 		if got := sidDate([]string{"A SONG", in}, 0); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
+	}
+}
+
+// An SD before 1980 is used only when the card has no later date, and flagged.
+func TestEarlySD(t *testing.T) {
+	if got := sidDate([]string{"YESTERDAY", "SIDRANGED BY X  JUNE 1987", "(C) 1965 NORTHERN SONGS"}, 0); got != "1987-06" {
+		t.Errorf("got %q, want the arrangement's 1987-06", got)
+	}
+	if got := sidDate([]string{"YESTERDAY", "(C) 1965 NORTHERN SONGS"}, 0); got != "1965" || !sdEarly(got) {
+		t.Errorf("got %q (early %v), want 1965, flagged", got, sdEarly(got))
+	}
+	if sdEarly("1980-01") || !sdEarly("1979") {
+		t.Error("1980 is the first year not flagged")
 	}
 }

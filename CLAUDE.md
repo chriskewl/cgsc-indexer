@@ -41,7 +41,7 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   TXXX "SID DATE") = when the arrangement was released, from its title card, ISO 8601: `YYYY-MM`, or `YYYY` when
   only the year is known (a bare year is NOT filled out to January). Reading: "JANUARY 1985", "JAN. '85",
   "01/85", "1/85", "1/1985" -> 1985-01; a full date (10-31-86, MARCH 17, 1987) keeps month and year; misspelled
-  months count; two-digit years: '80-'99 are 19xx, '00-'79 are 20xx (2011-13 cards exist; a year before 1985, Sidplayer's first, isn't a SID date); a holiday sets the month (HALLOWEEN 10, CHRISTMAS 12). The .MUS card
+  months count; a two-digit year is 20xx if that year has already come, else 19xx (2011-13 cards exist); an SD before 1980 is filled in but flagged (`sdEarly`), and a later date on the card wins over it; a holiday sets the month (HALLOWEEN 10, CHRISTMAS 12). The .MUS card
   wins; the .WDS date only when the card has none; a .SAX's own SD wins. Only fills an empty SD. RD stays the
   .SAX packaging date (YYYY-MM-DD), YR the original song's year; players choose how to display SD.
 - Lengths: `songTiming` (mixer.go) steps the engines silently: LN = all voices halted, ME = start of the final

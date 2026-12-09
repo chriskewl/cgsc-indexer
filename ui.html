@@ -260,6 +260,7 @@
           <option value="auto">Automatic</option>
           <option value="manual">Manual</option>
           <option value="verified">Verified</option>
+          <option value="early" title="A SID date before 1980 is probably the original song's year: check it">SID Date Before 1980</option>
           <option value="original">Original</option>
           <option value="pending">Pending</option>
           <option value="problems">Problems</option>
@@ -559,6 +560,9 @@ async function loadSongs() {
   songs = await api("/api/songs?folders=" + encodeURIComponent(list.join("\n")));
   renderSongs();
 }
+// a SID date before 1980 is kept but flagged (.SAX spec): probably the original song's year
+const sdEarly = sd => /^\d{4}/.test(sd || "") && +sd.slice(0, 4) < 1980;
+const EARLY_TIP = "Before 1980: probably the original song's year, not when the SID came out. Check it";
 const isMatched = m => m === "auto" || m === "manual" || m === "original";
 function filtered() {
   const f = $("filter").value, q = $("find").value.toLowerCase();
@@ -569,6 +573,7 @@ function filtered() {
     if (f === "auto" && s.MATCH !== "auto") return false;
     if (f === "manual" && s.MATCH !== "manual") return false;
     if (f === "verified" && s.VERIFIED !== "Y") return false;
+    if (f === "early" && !sdEarly(s.SD)) return false;
     if (f === "pending" && !(s.MATCH === "pending" || !s.MATCH)) return false;
     if (f === "problems" && s.STATUS === "OK") return false;
     if (q && !(s.FILE + " " + s.TI + " " + s.AR + " " + s.AL + " " + s.TEXT).toLowerCase().includes(q)) return false;
@@ -596,6 +601,7 @@ const COLS = [
   {k: "LYRICS", w: 58, h: "Lyrics", key: s => s.LYRICS ? 1 : null, td: s => `<td>${s.LYRICS ? "✓" : ""}</td>`},
   {k: "PI", w: 110, h: "Picture", key: picName, td: s => `<td>${picName(s)}</td>`},
   {k: "LENGTH", w: 68, h: "Length", key: s => mss(s.LENGTH), td: s => `<td>${esc(s.LENGTH)}</td>`},
+  {k: "SD", w: 78, h: "SID Date", off: true, key: s => s.SD, td: s => sdEarly(s.SD) ? `<td class="chg" title="${EARLY_TIP}">${esc(s.SD)} ⚠</td>` : `<td>${esc(s.SD)}</td>`},
   {k: "MATCH", w: 84, h: "Match", key: s => s.MATCH || "pending", td: s => `<td><span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span>${s.VERIFIED === "Y" ? ' <span class="vbadge" title="Verified by the curator">✓</span>' : ""}</td>`},
   {k: "MATCH_DATE", w: 132, h: "Match Date", key: s => s.MATCH_DATE, td: s => `<td class="muted" style="white-space:nowrap">${esc(s.MATCH_DATE)}</td>`},
   {k: "STATUS", w: 110, h: "Status", key: s => s.STATUS, td: s => `<td class="${s.STATUS === "OK" ? "muted" : "bad"}" title="${esc(s.STATUS)}">${esc(s.STATUS)}</td>`},
@@ -878,7 +884,8 @@ function openSong(i) {
   $("qtitle").value = s.Q_TITLE || s.TI || ""; $("qartist").value = s.Q_ARTIST || "";
   // "Synced by" is who timed the .WDS lyrics: shown only for songs that have them
   $("tags").innerHTML = TAGS.filter(([k]) => k !== "SY" || s.LYRICS === "Y")
-    .map(([k, l]) => `<label for="t_${k}">${l}</label><input type="text" id="t_${k}" maxlength="64" value="${esc(s[k])}">`).join("");
+    .map(([k, l]) => `<label for="t_${k}">${l}</label><input type="text" id="t_${k}" maxlength="64" value="${esc(s[k])}"` +
+      (k === "SD" && sdEarly(s[k]) ? ` class="chg" style="border-color:var(--warn)" title="${EARLY_TIP}"` : "") + ">").join("");
   $("cands").innerHTML = "";
   updateMock();
   playerReset(s);

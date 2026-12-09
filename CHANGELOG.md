@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- SID date follows the latest .SAX spec: a two-digit year is 20xx if that year has already come, otherwise 19xx
+  ("10/10/11" is October 2011, "'58" is 1958). A date before 1980 is filled in but flagged, since it's probably
+  the original song's year: a ⚠ in the SID Date column, a yellow SID Date box, and a "SID Date Before 1980"
+  filter. A later date on the same card wins over it. SID dates already filled in or typed are kept; blank ones
+  are read again on the next scan.
+
 ## 1.0R2 (2026-12-09)
 
 - A match now sets the Title too, in MusicBrainz's spelling ("Don't Rock the Jukebox", not the title card's

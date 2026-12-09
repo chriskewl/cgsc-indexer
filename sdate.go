@@ -24,27 +24,40 @@ var (
 	// "HALLOWEEN 1987", "CHRISTMAS '92", "XMAS 1990"
 	reHoliday = regexp.MustCompile(`(?i)\b(HALLOWEEN|CHRISTMAS|X-?MAS|NEW YEAR'?S?|VALENTINE'?S?|EASTER|THANKSGIVING|INDEPENDENCE DAY|4TH OF JULY|ST\.? PATRICK'?S?(?: DAY)?)\b[^0-9]{0,12}'?(\d{4}|\d{2})\b`)
 	// a year on its own: "1989", "(C) 1989", "CHRISTMAS ALBUM 1991" is caught above
-	reBareYear = regexp.MustCompile(`\b(198[5-9]|199\d|20[0-2]\d)\b`)
+	reBareYear = regexp.MustCompile(`\b(19\d\d|20\d\d)\b`)
 )
 
 var holidayMonth = map[string]int{"HALLOWEEN": 10, "CHRISTMAS": 12, "XMAS": 12, "X-MAS": 12, "NEW YEAR": 1,
 	"VALENTINE": 2, "EASTER": 4, "THANKSGIVING": 11, "INDEPENDENCE DAY": 7, "4TH OF JULY": 7, "ST PATRICK": 3}
 
-// fullYear turns "87" into 1987 ("13" into 2013: the CGSC still grows) and
-// checks the year is a Sidplayer song's: 1985 (Sidplayer's first year) on.
+// fullYear turns a card's year into four digits, per the .SAX spec: a
+// two-digit year is 20xx if that year has already come, otherwise 19xx
+// ("11" is 2011, "58" is 1958). ok false for a year that can't be a date
+// here (before 1900, or still to come).
 func fullYear(s string) (int, bool) {
 	y, err := strconv.Atoi(s)
 	if err != nil {
 		return 0, false
 	}
-	if len(s) == 2 { // the .SAX spec: '80-'99 are 19xx, '00-'79 are 20xx (SIDs are still being made)
-		if y >= 80 {
-			y += 1900
-		} else {
+	now := time.Now().Year()
+	if len(s) == 2 {
+		if 2000+y <= now {
 			y += 2000
+		} else {
+			y += 1900
 		}
 	}
-	return y, y >= 1985 && y <= time.Now().Year()
+	return y, y >= 1900 && y <= now
+}
+
+// sdEarlyYear: an SD before this is filled in but flagged (.SAX spec): it is
+// probably the original song's year, not the arrangement's.
+const sdEarlyYear = 1980
+
+// sdEarly says whether an SD is before 1980 (to be checked).
+func sdEarly(sd string) bool {
+	y, err := strconv.Atoi(strings.SplitN(sd, "-", 2)[0])
+	return err == nil && y < sdEarlyYear
 }
 
 func ym(y, m int) string {
@@ -107,25 +120,43 @@ func lineDate(l string) string {
 // sidDate reads the SID date from a title card's lines (skipping the title
 // line itself, where a year can be the song's name, like "1999"): the last
 // month-and-year date on the card (the arranger's date usually closes it),
-// else the last year on its own.
+// else the last year on its own. A date from 1980 on wins over an earlier one
+// (that's usually the original song's "(C) 1965"); an earlier one is used
+// only when the card has nothing else, and is flagged (sdEarly).
 func sidDate(lines []string, titleIdx int) string {
-	best, year := "", ""
+	var best, year, oldBest, oldYear string
 	for i, l := range lines {
 		if i == titleIdx {
 			continue
 		}
 		if d := lineDate(l); d != "" {
-			best = d
+			if sdEarly(d) {
+				oldBest = d
+			} else {
+				best = d
+			}
 			continue
 		}
-		if m := reBareYear.FindAllString(l, -1); len(m) > 0 && !reOpus.MatchString(l) {
-			year = m[len(m)-1]
+		if reOpus.MatchString(l) {
+			continue
+		}
+		for _, m := range reBareYear.FindAllString(l, -1) {
+			if _, ok := fullYear(m); !ok {
+				continue
+			}
+			if sdEarly(m) {
+				oldYear = m
+			} else {
+				year = m
+			}
 		}
 	}
-	if best != "" {
-		return best
+	for _, d := range []string{best, year, oldBest, oldYear} {
+		if d != "" {
+			return d
+		}
 	}
-	return year
+	return ""
 }
 
 var reOpus = regexp.MustCompile(`(?i)\b(OP(US)?\.?|NO\.?|BWV|K\.?|WOO)\s*\d`)
