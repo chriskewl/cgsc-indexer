@@ -15,10 +15,10 @@ import (
 // runCLI runs a job without the window, for batch work:
 //
 //	cgsc-indexer match -archive DIR [-server URL -keyfile FILE] [-work DIR]
-//	                   [-scan] [-redo] [-auto] [folder ...]
+//	                   [-scan] [-redo] [-auto] [-all] [folder ...]
 //
 // With no folders it takes every folder that has an index.csv (or, with
-// -scan, every folder). -work holds the backups, the saved answers and
+// -all, every folder). -work holds the backups, the saved answers and
 // requests.log (default: the usual settings folder).
 func runCLI(args []string) int {
 	if len(args) > 0 && args[0] == "-why" {
@@ -30,6 +30,7 @@ func runCLI(args []string) int {
 	keyfile := fs.String("keyfile", "", "a file holding the server's access key")
 	work := fs.String("work", "", "folder for backups, saved answers and requests.log")
 	scan := fs.Bool("scan", false, "scan the folders first")
+	all := fs.Bool("all", false, "with no folders named: every folder of the archive, not only those with an index.csv")
 	redo := fs.Bool("redo", false, "Retry Unmatched: look up review and none songs again")
 	auto := fs.Bool("auto", false, "Redo Automatic Matches")
 	since := fs.String("since", "", "skip songs whose MATCH_DATE is this or later (\"2026-12-09 05:00\"), to carry on a run")
@@ -75,7 +76,7 @@ func runCLI(args []string) int {
 			if err != nil || !d.IsDir() {
 				return nil
 			}
-			if _, err := os.Stat(filepath.Join(p, IndexName)); err == nil || *scan {
+			if _, err := os.Stat(filepath.Join(p, IndexName)); err == nil || *all {
 				if rel, err := filepath.Rel(a.settings.Archive, p); err == nil && rel != "." {
 					folders = append(folders, filepath.ToSlash(rel))
 				}
