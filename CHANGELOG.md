@@ -11,7 +11,9 @@
 - Finding the artist on the title card: "RECORDED BY" / "SUNG BY" / "HIT BY" / "SONG BY" / "VOCAL:" name the
   performer (also when the name is on the next line); "TITLE:", "BY", "COMP. BY:" before a title or name, a
   composer's years ("(1813-1901)"), and a stray letter before the title ("G ROSEANNA") are left out; "The
-  Jackson 5" keeps its 5. Rows refresh on the next Scan (format version 9).
+  Jackson 5" keeps its 5. Dates ("JIM 9-90"), descriptions ("OVERTURE", "AMERICAN FOLK DANCE") and the title
+  again missing its big graphic first letters ("IENNA IFE") are never taken for the artist; the composer line
+  after them is. Rows refresh on the next Scan (format version 10).
 - Reading the title card: a title split over two lines ("IT WOULD TAKE" / "A STRONG, STRONG MAN"), a title
   written with its letters apart ("S U N D O W N"), a title with a word the file name leaves out ("KISSING A
   FOOL" for Kissing_Fool), and file-name additions ("-Alt-", "_Remix", "_ExtWds") are all read right.

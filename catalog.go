@@ -28,7 +28,7 @@ var Columns = []string{
 // RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
 // columns, lengths...). A row with an older IDX is rebuilt on the next scan,
 // keeping its matches and typed tags, even if the song's files are unchanged.
-const RowVersion = "9"
+const RowVersion = "10"
 
 var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "SD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
@@ -169,6 +169,8 @@ var (
 	// "MUSIC GEORGE MICHAEL", "MUSIC: LIONEL RICHIE": the word before the name
 	reMusicLead = regexp.MustCompile(`(?i)^\W*((MUSIC|LYRICS?|WORDS|WDS)\b\s*(&|AND|/)?\s*)+[\s:\-]*`)
 	// "HANK WILLIAMS, 1951", "ANTONIO VIVALDI (1675-1741)": years after a name
+	// a line under a title that describes the piece, not who made it
+	reSubtitle = regexp.MustCompile(`(?i)\b(OVERTURE|ALLEGRO|ADAGIO|ANDANTE|LARGO|PRESTO|MODERATO|VIVACE|MOVEMENT|MVMT|SUITE|SYMPHONY|CONCERTO|SONATA|QUINTET|QUARTET|TRIO|WALTZ|MARCH|POLKA|DANCE|FOLK|SONG|THEME|ACT|OPUS|OP\.|NO\.|MAJOR|MINOR|BALLET|OPERA|CANTATA|PRELUDE|FUGUE|PART|MEDLEY|SING|HYMN|CAROL)\b`)
 	reTitleLead  = regexp.MustCompile(`(?i)^\W*TITLE\s*:\s*`)
 	reParenYears = regexp.MustCompile(`\s*\([^)]*\d{4}[^)]*\)`)
 	reYearTail = regexp.MustCompile(`[,\s]*\(?\b(1[5-9]|20)\d\d(\s*-\s*(1[5-9]|20)\d\d)?\b\)?\s*$`)
@@ -186,6 +188,22 @@ type songGuess struct {
 // reFileMark finds what file names add to a title: "-Alt-", "_Remix",
 // "_ExtWds", "_Stereo".
 var reFileMark = regexp.MustCompile(`(?i)([_\-]+(alt|remix|rmx|ext ?wds|extwds|xwds|wds|stereo|mono)[_\-]*)+$`)
+
+// remnantOf tells whether a line is the title again with letters missing:
+// "IENNA IFE" under VIENNA LIFE, whose big first letters are graphics.
+func remnantOf(line, title string) bool {
+	l, t := norm(line), norm(title)
+	if len(l) < 3 || len(t) == 0 || l == t || len(l) > len(t) {
+		return l == t && l != ""
+	}
+	j := 0
+	for i := 0; i < len(t) && j < len(l); i++ {
+		if t[i] == l[j] {
+			j++
+		}
+	}
+	return j == len(l) && len(l)*10 >= len(t)*6
+}
 
 // letterSpaced tells a title written with its letters apart ("S U N D O W N").
 func letterSpaced(l string) bool {
@@ -373,10 +391,10 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	if g.artist == "" && g.byLine != "" {
 		g.artist = g.byLine
 	}
-	for j := titleEnd + 1; g.artist == "" && titleIdx >= 0 && j < len(lines) && j <= titleEnd+2; j++ {
+	for j := titleEnd + 1; g.artist == "" && titleIdx >= 0 && j < len(lines) && j <= titleEnd+3; j++ {
 		l := lines[j]
-		if reNotArtist.MatchString(l) {
-			continue // "(TILL IT'S GONE)", "FROM BEETLEJUICE": look at the next line
+		if reNotArtist.MatchString(l) || reSubtitle.MatchString(l) || lineDate(l) != "" || remnantOf(l, g.title) {
+			continue // "(TILL IT'S GONE)", "FROM BEETLEJUICE", "OVERTURE", a date: look at the next line
 		}
 		if !reCredit.MatchString(l) && !reDate.MatchString(l) && !reOrig.MatchString(l) &&
 			len(strings.Fields(l)) <= 6 && !strings.HasSuffix(strings.ToUpper(l), " BY") {
@@ -387,8 +405,9 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	// title from the file name: the first plain line that names someone
 	if g.artist == "" && titleIdx < 0 {
 		for _, l := range lines {
-			if reCredit.MatchString(l) || reOrig.MatchString(l) || strings.Contains(strings.ToUpper(l), " BY") {
-				continue
+			if reCredit.MatchString(l) || reOrig.MatchString(l) || strings.Contains(strings.ToUpper(l), " BY") ||
+				(len(norm(l)) >= 3 && strings.Contains(fn, norm(l))) || reSubtitle.MatchString(l) || remnantOf(l, ft) {
+				continue // part of the title, a description, or the title missing its big letters
 			}
 			a := strings.TrimSpace(reDate.ReplaceAllString(l, ""))
 			n := len(strings.Fields(a))
@@ -397,6 +416,9 @@ func guessSong(lines []string, base, arranger string) songGuess {
 				break
 			}
 		}
+	}
+	if lineDate(g.artist) != "" || !strings.ContainsAny(strings.ToUpper(g.artist), "ABCDEFGHIJKLMNOPQRSTUVWXYZ") || remnantOf(g.artist, g.title) {
+		g.artist = "" // a date, or the title again with its big first letters drawn as graphics
 	}
 	g.artist = reLeadWord.ReplaceAllString(g.artist, "")
 	g.artist = reMusicLead.ReplaceAllString(g.artist, "")

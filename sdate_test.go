@@ -95,3 +95,21 @@ func TestPerformerLines(t *testing.T) {
 		}
 	}
 }
+
+func TestClassicalCards(t *testing.T) {
+	for _, c := range []struct {
+		lines        []string
+		file, artist string
+	}{
+		{[]string{"DE CAMPTOWN RACES", "SING THIS SONG, DOO-DAH, DOO-DAH", "STEPHEN COLLINS FOSTER", "1826-1864"}, "De_Camptown_Races", "Stephen Collins Foster"},
+		{[]string{"WILLIAM TELL", "OVERTURE", "GIOACCHINO ANTONIO ROSSINI", "(1792-1868)"}, "William_Tell_Overture_Calm", "Gioacchino Antonio Rossini"},
+		{[]string{"IENNA IFE", "OHANN TRAUSS, R.", "(1825-1899)"}, "Vienna_Life", "Ohann Trauss"},
+		{[]string{"DEVOTED TO YOU", "JIM 9-90"}, "Devoted_to_You", ""},
+		{[]string{"ESPANI CANI", "5-20-92"}, "Espani_Cani", ""},
+	} {
+		g := guessSong(c.lines, c.file, "Jim Brock")
+		if g.artist != c.artist {
+			t.Errorf("%s: %q, want %q", c.file, g.artist, c.artist)
+		}
+	}
+}
