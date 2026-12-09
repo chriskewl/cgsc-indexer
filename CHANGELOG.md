@@ -49,6 +49,9 @@ First release.
 - Song list: click any column heading to sort by it (again to reverse, a third time for the folder's order);
   the choice is remembered. New Match Date column (`MATCH_DATE` in index.csv): when the match was last set, by a
   lookup or by hand.
+- Song list: right-click the headings to choose which columns show (remembered). Besides the usual ones: File,
+  Genre, Composer, Lyricist, Arranger, Synced By, Matched To (Recording or Composition), Score, Searched Title,
+  Searched Artist and Source. "Default Columns" puts them back.
 - Song list filters: All Songs, Needs Review (No Match), Matched, Automatic, Manual, Original, Pending, Problems.
 - Picking a MusicBrainz match is quick: one request, the top pick fetched ahead, tags shown at once.
 - Named CGSC Indexer, with its own logo (a 5.25" floppy with a catalog label) on the window, taskbar and tray,

@@ -61,6 +61,12 @@
   .songtools .title { font-weight: 600; margin-right: 8px; }
   .songs { overflow: auto; flex: 1; }
   .songs tr { cursor: pointer; }
+  #colmenu { position: fixed; z-index: 50; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 0; box-shadow: 0 8px 24px rgba(0,0,0,.45); min-width: 190px; max-height: 80vh; overflow: auto; }
+  #colmenu .cm-h { padding: 4px 14px 6px; color: var(--dim); font-size: 12px; }
+  #colmenu label { display: flex; gap: 8px; align-items: center; padding: 4px 14px; cursor: pointer; white-space: nowrap; }
+  #colmenu label:hover { background: var(--panel2); }
+  #colmenu .cm-f { border-top: 1px solid var(--line); margin-top: 6px; padding: 8px 14px 4px; }
   .songs th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
   .songs th.sortable:hover { color: var(--text, #fff); }
   .songs tr:hover td { background: #222838; }
@@ -551,7 +557,47 @@ const COLS = [
   {k: "MATCH", h: "Match", key: s => s.MATCH || "pending", td: s => `<td><span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span></td>`},
   {k: "MATCH_DATE", h: "Match Date", key: s => s.MATCH_DATE, td: s => `<td class="muted" style="white-space:nowrap">${esc(s.MATCH_DATE)}</td>`},
   {k: "STATUS", h: "Status", key: s => s.STATUS, td: s => `<td class="${s.STATUS === "OK" ? "muted" : "bad"}" title="${esc(s.STATUS)}">${esc(s.STATUS)}</td>`},
+  // hidden until chosen (right-click a heading)
+  {k: "FILE", h: "File", off: true, key: s => s.FILE, td: s => `<td class="muted">${esc(s.FILE)}</td>`},
+  {k: "GN", h: "Genre", off: true, key: s => s.GN, td: s => `<td>${esc(s.GN)}</td>`},
+  {k: "CO", h: "Composer", off: true, key: s => s.CO, td: s => `<td>${esc(s.CO)}</td>`},
+  {k: "LY", h: "Lyricist", off: true, key: s => s.LY, td: s => `<td>${esc(s.LY)}</td>`},
+  {k: "AN", h: "Arranger", off: true, key: s => s.AN, td: s => `<td>${esc(s.AN)}</td>`},
+  {k: "SY", h: "Synced By", off: true, key: s => s.SY, td: s => `<td>${esc(s.SY)}</td>`},
+  {k: "MB_TYPE", h: "Matched To", off: true, key: s => s.MB_TYPE, td: s => `<td>${esc(s.MB_TYPE === "work" ? "Composition" : s.MB_TYPE === "recording" ? "Recording" : "")}</td>`},
+  {k: "MB_SCORE", h: "Score", off: true, key: s => s.MB_SCORE === "" || s.MB_SCORE === undefined ? null : +s.MB_SCORE, td: s => `<td>${esc(s.MB_SCORE)}</td>`},
+  {k: "Q_TITLE", h: "Searched Title", off: true, key: s => s.Q_TITLE, td: s => `<td>${esc(s.Q_TITLE)}</td>`},
+  {k: "Q_ARTIST", h: "Searched Artist", off: true, key: s => s.Q_ARTIST, td: s => `<td>${esc(s.Q_ARTIST)}</td>`},
+  {k: "SOURCE", h: "Source", off: true, key: s => s.SOURCE, td: s => `<td>${esc(s.SOURCE)}</td>`},
 ];
+// which columns show: remembered; the defaults are the ones without "off"
+let colShown = {};
+try { colShown = JSON.parse(localStorage.getItem("columns") || "{}") || {}; } catch (e) {}
+const isShown = c => colShown[c.k] !== undefined ? colShown[c.k] : !c.off;
+function columnMenu(ev) {
+  ev.preventDefault();
+  closeColumnMenu();
+  const m = document.createElement("div");
+  m.id = "colmenu";
+  m.innerHTML = '<div class="cm-h">Show Columns</div>' + COLS.map(c =>
+    `<label><input type="checkbox" data-k="${c.k}"${isShown(c) ? " checked" : ""}> ${c.h}${c.multi ? ' <span class="muted">(several folders)</span>' : ""}</label>`).join("") +
+    '<div class="cm-f"><button id="cmReset">Default Columns</button></div>';
+  document.body.appendChild(m);
+  m.style.left = Math.min(ev.clientX, innerWidth - m.offsetWidth - 8) + "px";
+  m.style.top = Math.min(ev.clientY, innerHeight - m.offsetHeight - 8) + "px";
+  m.querySelectorAll("input[data-k]").forEach(cb => cb.onchange = () => {
+    colShown[cb.dataset.k] = cb.checked;
+    if (!COLS.some(c => isShown(c) && !c.multi)) { colShown[cb.dataset.k] = true; cb.checked = true; return toast("Keep at least one column."); }
+    saveColumns(); renderSongs(true);
+  });
+  $("cmReset").onclick = () => { colShown = {}; saveColumns(); renderSongs(true); closeColumnMenu(); };
+  m.onmousedown = e => e.stopPropagation();
+  m.oncontextmenu = e => e.preventDefault();
+}
+function closeColumnMenu() { const m = $("colmenu"); if (m) m.remove(); }
+function saveColumns() { try { localStorage.setItem("columns", JSON.stringify(colShown)); } catch (e) {} }
+document.addEventListener("mousedown", closeColumnMenu);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeColumnMenu(); });
 let sortBy = {k: "", dir: 1};
 try { const v = JSON.parse(localStorage.getItem("sortBy") || "null"); if (v && v.k) sortBy = v; } catch (e) {}
 // click a heading to sort by it; again to reverse; a third time for the
@@ -577,11 +623,12 @@ function renderSongs(keepView) {
   songCount();
   if (!songs.length) { $("songs").innerHTML = '<div class="empty">' + (checked.size ? "Not scanned yet. Press Scan." : "Tick a folder to see its songs.") + "</div>"; return; }
   if (!view.length) { $("songs").innerHTML = '<div class="empty">No songs match.</div>'; return; }
-  const cols = COLS.filter(c => !c.multi || checked.size > 1);
-  $("songs").innerHTML = "<table><thead><tr>" + cols.map(c => `<th class="sortable" data-k="${c.k}" title="Sort by ${c.h}">${c.h}${sortBy.k === c.k ? (sortBy.dir === 1 ? " ▲" : " ▼") : ""}</th>`).join("") +
+  const cols = COLS.filter(c => isShown(c) && (!c.multi || checked.size > 1));
+  $("songs").innerHTML = "<table><thead><tr>" + cols.map(c => `<th class="sortable" data-k="${c.k}" title="Sort by ${c.h}. Right-click to choose the columns">${c.h}${sortBy.k === c.k ? (sortBy.dir === 1 ? " ▲" : " ▼") : ""}</th>`).join("") +
     "</tr></thead><tbody>" + view.map((s, i) => `<tr data-i="${i}">` + cols.map(c => c.td(s)).join("") + "</tr>").join("") + "</tbody></table>";
   $("songs").querySelectorAll("tr[data-i]").forEach(tr => tr.onclick = () => openSong(+tr.dataset.i));
   $("songs").querySelectorAll("th[data-k]").forEach(th => th.onclick = () => setSort(th.dataset.k));
+  $("songs").querySelector("thead").oncontextmenu = columnMenu;
 }
 
 function startReview() {
