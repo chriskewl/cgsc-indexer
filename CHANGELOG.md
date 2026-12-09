@@ -20,7 +20,9 @@
     own typing), and "Do this for the remaining conflicts". Verified songs always come up for review. With a
     changes file only what the contributor changed counts (a BPM someone timed touches nothing else), and a value
     you changed after their copy is marked "changed since their copy". Every change goes in import-log.csv (who
-    suggested it, old and new). Replaces the old Import, which took or dropped songs by rank without asking.
+    suggested it, old and new). Each conflict has "Compare on the web": the song's title and artist as read from
+  it, searched on Google, YouTube or MusicBrainz in a window beside CGSC Indexer's; with Follow Along that window
+  moves on with each conflict. Replaces the old Import, which took or dropped songs by rank without asking.
 - **BP** (BPM) is filled from each song's own Sidplayer tempo: how fast the SID plays, in quarter notes a minute
   (a whole note lasts TEM player calls; JIF sets the call rate), folded into 50-240. It's the tempo of what you
   hear, which can differ from the original record. A .SAX's own BP, or one typed, is kept. Rows refresh on the

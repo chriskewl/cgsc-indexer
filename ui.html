@@ -1051,6 +1051,11 @@ function rcReview(i) {
   });
   h += "</tbody></table>";
   if (i + 1 < rc.list.length) h += '<label class="srow"><input type="checkbox" id="rcRest"> Do this for the remaining ' + plural(rc.list.length - i - 1, "conflict", "conflicts") + "</label>";
+  const q = [c.qTitle, c.qArtist].filter(Boolean).join(" ");
+  h += `<div class="srow rcweb"><span class="muted">Compare on the web:</span>
+    <input type="text" id="rcQ" value="${esc(q)}" style="flex:1">
+    <button onclick="rcWeb('google')">Google</button><button onclick="rcWeb('youtube')">YouTube</button><button onclick="rcWeb('musicbrainz')">MusicBrainz</button>
+    <label title="Keep the search window open beside this one, showing each conflict's song as you go"><input type="checkbox" id="rcFollow" onchange="rcFollow=this.checked; if (rcFollow) rcWeb()"${rcFollow ? " checked" : ""}> Follow Along</label></div>`;
   $("rcBody").innerHTML = h;
   const mark = () => $("rcBody").querySelectorAll("tr").forEach(tr => {
     const k = tr.querySelector("[data-j]:not(td)"); if (!k) return;
@@ -1064,9 +1069,25 @@ function rcReview(i) {
   });
   $("rcBody").querySelectorAll("input[data-j], select[data-j]").forEach(el => el.oninput = el.onchange = mark);
   mark();
+  if (rcFollow) rcWeb();
   $("rcFoot").innerHTML = (i ? '<button onclick="rcStep(-1)">Back</button>' : "") + '<span class="sp"></span>' +
     '<button onclick="rcDecide(\'mine\')">Keep Mine</button><button onclick="rcDecide(\'theirs\')">Take Theirs</button>' +
     '<button class="primary" onclick="rcDecide(\'edit\')" title="Keep what the Keep column shows: any mix of yours, theirs and your own typing">Keep As Shown</button>';
+}
+// The search opens in a window of its own beside this one (Google and the
+// others won't show inside another page), and with Follow Along it moves on
+// with each conflict.
+let rcFollow = false, rcSite = "google", rcWin = null;
+function rcWeb(site) {
+  if (site) rcSite = site;
+  const q = encodeURIComponent(($("rcQ") || {}).value || "");
+  const url = {google: "https://www.google.com/search?q=" + q, youtube: "https://www.youtube.com/results?search_query=" + q,
+    musicbrainz: "https://musicbrainz.org/search?type=recording&query=" + q}[rcSite];
+  const w = Math.min(900, Math.max(600, screen.availWidth - window.outerWidth - window.screenX - 10));
+  const left = Math.min(screen.availWidth - w, window.screenX + window.outerWidth + 4);
+  rcWin = window.open(url, "cgscweb", `width=${w},height=${window.outerHeight},left=${left},top=${window.screenY}`);
+  if (!rcWin) api("/api/openurl", {url}).catch(e => toast(e.message)); // a blocked window: the browser instead
+  setTimeout(() => { try { window.focus(); } catch (e) {} }, 300);
 }
 function rcPlay(b) {
   const a = $("audio");
@@ -1112,7 +1133,7 @@ async function rcApply() {
   } catch (e) { toast(e.message); rcSummary(); }
 }
 function rcCancel() { if (rc) api("/api/import/cancel", {}).catch(() => {}); rcClose(); }
-function rcClose() { rc = null; $("audio").pause(); closeModal("recon"); }
+function rcClose() { rc = null; $("audio").pause(); closeModal("recon"); try { if (rcWin) rcWin.close(); } catch (e) {} rcWin = null; }
 async function exportChanges(btn) {
   btn.disabled = true;
   try {

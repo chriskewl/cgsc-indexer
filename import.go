@@ -82,6 +82,8 @@ type Conflict struct {
 	Text     string   `json:"text"`
 	PIC      string   `json:"pic"`
 	Verified bool     `json:"verified"`
+	QTitle   string   `json:"qTitle"`  // the title and artist read from the song,
+	QArtist  string   `json:"qArtist"` // for a web search to compare with
 	By       string   `json:"by"`
 	Date     string   `json:"date"`
 	Fields   []CField `json:"fields"`
@@ -324,7 +326,8 @@ func (s *ImportSession) compare(root string) {
 			}
 			verified := m["VERIFIED"] == "Y"
 			c := Conflict{Key: k, Folder: folder, File: t.file, Source: t.source, Title: firstNonEmpty(m["TI"], t.vals["TI"], t.file),
-				Text: m["TEXT"], PIC: m["PIC"], Verified: verified, By: t.by, Date: t.date}
+				Text: m["TEXT"], PIC: m["PIC"], Verified: verified, By: t.by, Date: t.date,
+				QTitle: firstNonEmpty(m["Q_TITLE"], m["TI"], t.file), QArtist: m["Q_ARTIST"]}
 			fills := 0
 			for _, f := range mergeFields {
 				tv, given := t.vals[f]
