@@ -85,6 +85,6 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   first sends "quit" down that stream (`tellWindows`), so open windows close themselves.
 
 ## Releases
-- `Version` in `main.go` (now `1.0R1`). Tags `v*` run `.github/workflows/build-release.yml`: tests, builds the
+- `Version` in `main.go` (now `1.0R2`). Tags `v*` run `.github/workflows/build-release.yml`: tests, builds the
   Windows exe, zips it as `cgsc-indexer-<version>-windows.zip`, and publishes a GitHub release (a pre-release
   for R/RC tags). Chris asks for "a cut": bump `Version` and CHANGELOG.md, run `go run ./tools/winres`, commit, tag, push.

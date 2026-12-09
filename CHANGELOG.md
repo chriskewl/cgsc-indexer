@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0R2 (2026-12-09)
 
 - A match now sets the Title too, in MusicBrainz's spelling ("Don't Rock the Jukebox", not the title card's
   "DON'T ROCK <<>> THE JUKEBOX"); pieces matched to a composition keep the card's title. Symbols standing alone

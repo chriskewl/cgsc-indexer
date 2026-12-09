@@ -23,7 +23,7 @@ import (
 	"fyne.io/systray"
 )
 
-const Version = "1.0R1"
+const Version = "1.0R2"
 
 //go:embed ui.html
 var uiHTML []byte
