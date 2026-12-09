@@ -1032,6 +1032,7 @@ function rcAll(mode) {
   rc.list = left; rcReview(0); // Verified songs are always looked at
 }
 function rcReview(i) {
+  $("audio").pause(); // a new song: the last one stops
   rc.i = i;
   const c = rc.list[i], d = rc.dec[c.key] || {mode: "mine"};
   const s = {FOLDER: c.folder};
@@ -1095,8 +1096,11 @@ async function rcWeb(site) {
 }
 function rcPlay(b) {
   const a = $("audio");
+  if (b.dataset.on) { a.pause(); a.onended = null; delete b.dataset.on; b.textContent = "Play"; return; } // Stop
+  b.dataset.on = "1";
   a.src = "/api/play?folder=" + encodeURIComponent(b.dataset.f) + "&file=" + encodeURIComponent(b.dataset.n) + "&source=" + encodeURIComponent(b.dataset.s) + "&sid=" + sidModel;
-  a.play().catch(() => {}); b.textContent = "Playing…"; a.onended = () => b.textContent = "Play";
+  a.play().catch(() => {}); b.textContent = "Stop"; b.title = "Stop the song";
+  a.onended = () => { delete b.dataset.on; b.textContent = "Play"; };
 }
 function rcStep(d) { rcReview(Math.max(0, Math.min(rc.list.length - 1, rc.i + d))); }
 async function rcDecide(mode) {

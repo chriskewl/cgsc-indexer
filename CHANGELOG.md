@@ -10,6 +10,7 @@
   remembered (import-kept.json in the settings folder) and not asked again.
 - Compare on the web: the search window is reused even when Edge hands it to another process of its own (as it
   does on Windows), instead of a new window for each song; it also comes to the front with each search.
+- Reconcile: Play turns into Stop while the song plays, and moving to another conflict stops it.
 - Command line: `-propose FILE.zip` writes what a run would change to a changes file, for Import's Reconcile
   screen, instead of changing the index files.
 - Sharing with a curator. Settings, Files: **Your Name**, and **I Keep the Catalog (Curator)**.
