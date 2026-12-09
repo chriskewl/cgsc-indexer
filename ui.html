@@ -1075,19 +1075,22 @@ function rcReview(i) {
     '<button class="primary" onclick="rcDecide(\'edit\')" title="Keep what the Keep column shows: any mix of yours, theirs and your own typing">Keep As Shown</button>';
 }
 // The search opens in a window of its own beside this one (Google and the
-// others won't show inside another page), and with Follow Along it moves on
-// with each conflict.
-let rcFollow = false, rcSite = "google", rcWin = null;
-function rcWeb(site) {
+// others won't show inside another page). CGSC Indexer keeps that one window
+// and points it at each new search; with Follow Along it moves on with each
+// conflict.
+let rcFollow = false, rcSite = "google", rcWebOpen = false;
+async function rcWeb(site) {
   if (site) rcSite = site;
   const q = encodeURIComponent(($("rcQ") || {}).value || "");
   const url = {google: "https://www.google.com/search?q=" + q, youtube: "https://www.youtube.com/results?search_query=" + q,
     musicbrainz: "https://musicbrainz.org/search?type=recording&query=" + q}[rcSite];
   const w = Math.min(900, Math.max(600, screen.availWidth - window.outerWidth - window.screenX - 10));
-  const left = Math.min(screen.availWidth - w, window.screenX + window.outerWidth + 4);
-  rcWin = window.open(url, "cgscweb", `width=${w},height=${window.outerHeight},left=${left},top=${window.screenY}`);
-  if (!rcWin) api("/api/openurl", {url}).catch(e => toast(e.message)); // a blocked window: the browser instead
-  setTimeout(() => { try { window.focus(); } catch (e) {} }, 300);
+  const x = Math.min(screen.availWidth - w, window.screenX + window.outerWidth + 4);
+  try {
+    const r = await api("/api/webwin", {url, x, y: window.screenY, w, h: window.outerHeight});
+    if (r.ok) { rcWebOpen = true; return; }
+  } catch (e) {}
+  api("/api/openurl", {url}).catch(e => toast(e.message)); // no Edge to drive: the browser instead
 }
 function rcPlay(b) {
   const a = $("audio");
@@ -1133,7 +1136,7 @@ async function rcApply() {
   } catch (e) { toast(e.message); rcSummary(); }
 }
 function rcCancel() { if (rc) api("/api/import/cancel", {}).catch(() => {}); rcClose(); }
-function rcClose() { rc = null; $("audio").pause(); closeModal("recon"); try { if (rcWin) rcWin.close(); } catch (e) {} rcWin = null; }
+function rcClose() { rc = null; $("audio").pause(); closeModal("recon"); if (rcWebOpen) { rcWebOpen = false; api("/api/webwin", {close: true}).catch(() => {}); } }
 async function exportChanges(btn) {
   btn.disabled = true;
   try {

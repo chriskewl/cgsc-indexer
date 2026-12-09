@@ -86,6 +86,7 @@ type App struct {
 	cli      bool   // run from the command line: log to the console too
 	since    string // command line: skip songs matched at or after this MATCH_DATE
 	propose  *proposals // command line: write suggestions to a changes file instead of the index files
+	web      *webWindow // the web search window beside the Reconcile screen
 }
 
 func (a *App) root() string {
@@ -673,6 +674,27 @@ func (a *App) routes() *http.ServeMux {
 		}
 		writeJSON(w, rep)
 	})
+	mux.HandleFunc("/api/webwin", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			URL        string
+			X, Y, W, H int
+			Close      bool
+		}
+		if err := readBody(r, &b); err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		if b.Close {
+			go a.web.close()
+			writeJSON(w, map[string]bool{"ok": true})
+			return
+		}
+		if !strings.HasPrefix(b.URL, "https://") {
+			httpErr(w, fmt.Errorf("not a web address"), 400)
+			return
+		}
+		writeJSON(w, map[string]bool{"ok": a.web.show(b.URL, b.X, b.Y, b.W, b.H)})
+	})
 	mux.HandleFunc("/api/import/cancel", func(w http.ResponseWriter, r *http.Request) {
 		sessMu.Lock()
 		sessions = map[string]*ImportSession{}
@@ -1143,6 +1165,9 @@ func (a *App) tellWindows(m string) int {
 func (a *App) quitApp() {
 	a.quitOnce.Do(func() {
 		a.shutdown()
+		if a.web != nil {
+			a.web.close()
+		}
 		// close the open windows too: they close themselves when told
 		if a.tellWindows("quit") > 0 {
 			time.Sleep(600 * time.Millisecond)
@@ -1302,7 +1327,8 @@ func main() {
 		log.SetOutput(lf)
 	}
 	backupRoot = filepath.Join(cfgDir, "backups")
-	a := &App{quitCh: make(chan struct{}), cfgDir: cfgDir, mb: newMB(filepath.Join(cfgDir, "musicbrainz-cache.json"))}
+	a := &App{quitCh: make(chan struct{}), cfgDir: cfgDir, mb: newMB(filepath.Join(cfgDir, "musicbrainz-cache.json")),
+		web: &webWindow{dir: filepath.Join(cfgDir, "search")}}
 	if d, err := os.ReadFile(filepath.Join(cfgDir, "settings.json")); err == nil {
 		json.Unmarshal(d, &a.settings)
 	}
