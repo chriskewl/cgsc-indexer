@@ -18,7 +18,10 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   `petscii.go` PETSCII to text, tag cleaning, title case. `mb.go` MusicBrainz. `pic.go` Koala/Doodle to PNG.
 - `assets/logo.svg` (+ `logo-32.svg`, `logo-16.svg` simplified for small sizes) is the logo: option B, a
   5.25" floppy with a catalog label, in the C64 palette. `icon.ico` is built from them (16-256 px) and used
-  for the tray and the window's favicon.
+  for the tray and the window's favicon. `tools/winres` writes `rsrc_windows_amd64.syso` (that icon, and the
+  file details: CGSC Indexer, Version, Chris Kewl) from icon.ico and `Version`; the release workflow reruns it.
+- `cli.go`: `cgsc-indexer match -archive DIR -server URL -keyfile FILE [-scan] [-redo] [-auto] [-since DATE]`
+  for batch runs without the window. `export.go` / `import.go`: Export / Import Index Files (Settings, Files).
 - `engine.go`, `sidchip.go`, `mixer.go` are a Go port of sidamp-android's `SidplayerEngine.kt`,
   `MusDisassembler.kt`, `SidChip.kt` and the playback parts of `MultiSidMixer.kt`. Keep them in step with the
   Android code; when the two disagree with a real C64, the C64 is right.
@@ -74,4 +77,4 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
 ## Releases
 - `Version` in `main.go` (now `1.0R1`). Tags `v*` run `.github/workflows/build-release.yml`: tests, builds the
   Windows exe, zips it as `cgsc-indexer-<version>-windows.zip`, and publishes a GitHub release (a pre-release
-  for R/RC tags). Chris asks for "a cut": bump `Version` and CHANGELOG.md, commit, tag, push.
+  for R/RC tags). Chris asks for "a cut": bump `Version` and CHANGELOG.md, run `go run ./tools/winres`, commit, tag, push.

@@ -45,6 +45,9 @@ jobs:
           GOOS=windows go vet ./...
           go test ./...
 
+      - name: Icon and File Details
+        run: go run ./tools/winres
+
       - name: Build Windows Program
         env:
           GOOS: windows

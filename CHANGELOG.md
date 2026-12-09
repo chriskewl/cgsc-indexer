@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0R1 (2026-12-07) - release candidate
+## 1.0R1 (2026-12-08) - release candidate
 
 First release.
 
@@ -50,6 +50,8 @@ First release.
   yours made by hand are never replaced, a song whose music differs is left alone, and only tags and the match are
   taken (your files, pictures and lengths stay as your scan read them; their crop too when the picture is the
   same). Folders you have but haven't scanned are scanned first. Each index.csv is backed up before it changes.
+- The .exe carries the floppy icon and its file details (CGSC Indexer, version 1.0R1, Chris Kewl), shown in
+  Explorer and under Properties > Details.
 - Command line, for batch runs: `cgsc-indexer match -archive DIR -server URL -keyfile FILE [-scan] [-redo] [-auto]
   [-since "DATE"] [folder ...]`.
 - An error never marks a song No Match: it stays as it was (pending stays pending), for the next Match to redo.
