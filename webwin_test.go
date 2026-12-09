@@ -14,13 +14,26 @@ func TestWebWindowReused(t *testing.T) {
 	if browserExe() == "" || os.Getenv("CGSC_WEB_HEADLESS") == "" {
 		t.Skip("needs a browser (CGSC_WEB_HEADLESS=1)")
 	}
-	ww := &webWindow{dir: t.TempDir()}
+	dir, _ := os.MkdirTemp("", "webwin")
+	defer os.RemoveAll(dir)
+	ww := &webWindow{dir: dir}
 	defer ww.close()
 	if !ww.show("data:text/html,one", 0, 0, 800, 600) {
 		t.Fatal("didn't open")
 	}
 	time.Sleep(500 * time.Millisecond)
+	// as on Windows, where Edge can hand the window to another process and
+	// the one we started ends: the window is still the one to use
+	ww.mu.Lock()
+	first := ww.cmd
+	ww.cmd = nil
+	ww.mu.Unlock()
+	defer func() { first.Process.Kill(); first.Wait(); time.Sleep(300 * time.Millisecond) }()
+	port := ww.port
 	ww.show("data:text/html,two", 0, 0, 800, 600)
+	if ww.port != port {
+		t.Fatal("opened a second window")
+	}
 	time.Sleep(500 * time.Millisecond)
 	r, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", ww.port))
 	if err != nil {

@@ -1395,6 +1395,7 @@ func main() {
 	backupRoot = filepath.Join(cfgDir, "backups")
 	a := &App{quitCh: make(chan struct{}), cfgDir: cfgDir, mb: newMB(filepath.Join(cfgDir, "musicbrainz-cache.json")),
 		web: &webWindow{dir: filepath.Join(cfgDir, "search")}}
+	a.web.logf = a.logf
 	if d, err := os.ReadFile(filepath.Join(cfgDir, "settings.json")); err == nil {
 		json.Unmarshal(d, &a.settings)
 	}

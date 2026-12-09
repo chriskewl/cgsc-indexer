@@ -52,6 +52,13 @@ type webWindow struct {
 	port int
 	cmd  *exec.Cmd
 	dir  string
+	logf func(format string, args ...any) // the Log, when there is one
+}
+
+func (ww *webWindow) log(format string, args ...any) {
+	if ww.logf != nil {
+		ww.logf(format, args...)
+	}
 }
 
 // show points the search window at url, opening it (at x, y, w x h) if it
@@ -59,8 +66,18 @@ type webWindow struct {
 func (ww *webWindow) show(u string, x, y, w, h int) bool {
 	ww.mu.Lock()
 	defer ww.mu.Unlock()
-	if ww.cmd != nil && ww.navigate(u) == nil {
-		return true
+	// Go by the debugging connection, not the process we started: Edge on
+	// Windows can hand its window to a new process of its own (a fresh
+	// profile restarts once), and the one we started then ends while the
+	// window stays open.
+	if ww.port != 0 {
+		err := ww.navigate(u)
+		if err == nil {
+			return true
+		}
+		if ww.cmd != nil {
+			ww.log("Search window: %v; opening a new one.", err)
+		}
 	}
 	ww.stopLocked()
 	exe := browserExe()
@@ -90,18 +107,19 @@ func (ww *webWindow) show(u string, x, y, w, h int) bool {
 		c.Wait()
 		ww.mu.Lock()
 		if ww.cmd == c {
-			ww.cmd = nil // closed by hand: the next search opens it again
+			ww.cmd = nil // ended: the next search checks the window is still there
 		}
 		ww.mu.Unlock()
 	}(cmd)
-	// wait (briefly) for its debugging connection, for the next search
-	for i := 0; i < 30; i++ {
+	// wait for its debugging connection, for the next search
+	for i := 0; i < 100; i++ {
 		if r, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/json/version", ww.port)); err == nil {
 			r.Body.Close()
-			break
+			return true
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	ww.log("Search window: Edge didn't open its debugging connection, so each search may open a new window.")
 	return true
 }
 
@@ -113,14 +131,31 @@ func (ww *webWindow) close() {
 }
 
 func (ww *webWindow) stopLocked() {
-	if ww.cmd != nil && ww.cmd.Process != nil {
-		if ws := ww.pageSocket(); ws != "" {
-			cdpSend(ws, "Browser.close", nil) // the polite way: Edge saves nothing half-written
+	if ww.port != 0 {
+		if ws := ww.browserSocket(); ws != "" {
+			cdpSend(ws, "Browser.close", nil) // the polite way, and it works whichever process holds the window
+			time.Sleep(200 * time.Millisecond)
 		}
-		time.Sleep(200 * time.Millisecond)
+	}
+	if ww.cmd != nil && ww.cmd.Process != nil {
 		ww.cmd.Process.Kill()
 	}
-	ww.cmd = nil
+	ww.cmd, ww.port = nil, 0
+}
+
+// browserSocket is the debugging address of the browser itself.
+func (ww *webWindow) browserSocket() string {
+	c := http.Client{Timeout: 2 * time.Second}
+	r, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/json/version", ww.port))
+	if err != nil {
+		return ""
+	}
+	defer r.Body.Close()
+	var v struct {
+		WS string `json:"webSocketDebuggerUrl"`
+	}
+	json.NewDecoder(r.Body).Decode(&v)
+	return v.WS
 }
 
 // pageSocket is the debugging address of the window's page.
@@ -149,7 +184,11 @@ func (ww *webWindow) navigate(u string) error {
 	if ws == "" {
 		return fmt.Errorf("the search window isn't answering")
 	}
-	return cdpSend(ws, "Page.navigate", map[string]any{"url": u})
+	if err := cdpSend(ws, "Page.navigate", map[string]any{"url": u}); err != nil {
+		return err
+	}
+	cdpSend(ws, "Page.bringToFront", nil) // in case it went behind
+	return nil
 }
 
 // cdpSend sends one command over a debugging websocket (a minimal client:
