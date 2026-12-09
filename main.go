@@ -85,6 +85,7 @@ type App struct {
 	wavCache []wavEntry
 	cli      bool   // run from the command line: log to the console too
 	since    string // command line: skip songs matched at or after this MATCH_DATE
+	propose  *proposals // command line: write suggestions to a changes file instead of the index files
 }
 
 func (a *App) root() string {
@@ -312,6 +313,11 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 			}
 			counts[work["MATCH"]]++
 			work["MATCH_DATE"] = matchDate()
+			if a.propose != nil {
+				// suggest, don't write: what would change goes in a changes file
+				a.propose.add(t.folder, row, work)
+				return
+			}
 			a.dataMu.Lock()
 			updateRow(root, t.folder, t.file, t.source, func(r Row) {
 				for k, v := range work {

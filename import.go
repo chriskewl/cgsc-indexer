@@ -743,3 +743,63 @@ func readZipCSV(f *zip.File) ([]Row, error) {
 	tmp.Close()
 	return readCSV(tmp.Name())
 }
+
+// ---------------------------------------------------------------- proposals
+
+// proposals collects suggested changes (a lookup's results, say) as the lines
+// of a changes file, for someone to review with Import instead of having them
+// written straight into the index files.
+type proposals struct {
+	mu    sync.Mutex
+	by    string
+	lines [][]string
+	songs int
+}
+
+func (p *proposals) add(folder string, old, nw Row) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	now := time.Now().Format("2006-01-02 15:04")
+	differs := false
+	for _, f := range mergeFields {
+		if v, ok := nw[f]; ok && v != "" && !same(v, old[f]) {
+			differs = true
+		}
+	}
+	if !differs {
+		return // the same as it was (a lookup date alone isn't a change)
+	}
+	n := 0
+	for _, f := range append(append([]string{}, mergeFields...), matchFollow...) {
+		if v, ok := nw[f]; ok && !same(v, old[f]) && (v != "" || f == "MATCH") {
+			p.lines = append(p.lines, []string{folder, old["FILE"], old["SOURCE"], old["MUS_MD5"], f, old[f], v, p.by, now, ""})
+			n++
+		}
+	}
+	if n > 0 {
+		p.songs++
+	}
+}
+
+// write saves the suggestions as a changes zip; "" if there are none.
+func (p *proposals) write(dest string) (string, error) {
+	if len(p.lines) == 0 {
+		return "", nil
+	}
+	var buf bytes.Buffer
+	buf.WriteString("\xef\xbb\xbf")
+	w := csv.NewWriter(&buf)
+	w.UseCRLF = true
+	w.Write([]string{"FOLDER", "FILE", "SOURCE", "MUS_MD5", "FIELD", "OLD", "NEW", "BY", "DATE", "BASE"})
+	w.WriteAll(p.lines)
+	f, err := os.Create(dest)
+	if err != nil {
+		return "", err
+	}
+	zw := zip.NewWriter(f)
+	zf, _ := zw.Create("changes.csv")
+	zf.Write(buf.Bytes())
+	err = zw.Close()
+	f.Close()
+	return dest, err
+}

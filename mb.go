@@ -876,7 +876,7 @@ func hasType(r mbRelease, t string) bool {
 
 // reNotOriginal finds the words MusicBrainz uses (in a recording's title or
 // disambiguation) for versions that aren't the original studio recording.
-var reNotOriginal = regexp.MustCompile(`(?i)\b(live|demo|remix|\d{4} (re)?mix|(\d\.\d|atmos|surround|quadraphonic|binaural) (re)?mix|songs of surrender|re-?make|new version|\d{4} version|taylor's version|early version|alternate|outtake|karaoke|instrumental|acoustic|re-?record(ed|ing)?|rehearsal|session|take \d+|unplugged|cover|tribute|medley|a cappella|in the style of|originally performed)\b`)
+var reNotOriginal = regexp.MustCompile(`(?i)\b(live|demo|remix|reprise|\d{4} (re)?mix|(\d\.\d|atmos|surround|quadraphonic|binaural) (re)?mix|songs of surrender|re-?make|new version|\d{4} version|taylor's version|early version|alternate|outtake|karaoke|instrumental|acoustic|re-?record(ed|ing)?|rehearsal|session|take \d+|unplugged|cover|tribute|medley|a cappella|in the style of|originally performed)\b`)
 
 // originality rates how likely a recording is the original studio version:
 // 2 = it came out on an album, single or EP of its own and isn't marked
@@ -1001,7 +1001,7 @@ func rankCandidates(recs []mbRecording, title, artist string) []mbRecording {
 // Details fills the tags from one recording: artist, album, year, genre,
 // composer and lyricist.
 type Details struct {
-	AR, AL, YR, GN, CO, LY string
+	TI, AR, AL, YR, GN, CO, LY string
 }
 
 func (m *MB) Details(recID string, fromSearch *mbRecording) (Details, error) {
@@ -1015,6 +1015,7 @@ func (m *MB) Details(recID string, fromSearch *mbRecording) (Details, error) {
 		return d, err
 	}
 	d.AR = creditName(r.ArtistCredit)
+	d.TI = r.Title // MusicBrainz's spelling of the title, not the title card's
 	frd := r.FirstReleaseDate
 	if frd == "" && fromSearch != nil {
 		frd = fromSearch.FirstReleaseDate
@@ -1112,6 +1113,7 @@ func applyDetails(r Row, d Details) {
 			r[k] = v
 		}
 	}
+	set("TI", d.TI)
 	set("AR", d.AR)
 	set("AL", d.AL)
 	set("YR", d.YR)

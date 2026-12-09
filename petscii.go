@@ -226,6 +226,15 @@ func undecorate(s string) string {
 	keepStart := func(r rune) bool {
 		return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("(['", r)
 	}
+	// symbols standing alone inside a title: "DON'T ROCK <<>> THE JUKEBOX"
+	f := strings.Fields(s)
+	kept := f[:0]
+	for _, w := range f {
+		if strings.IndexFunc(w, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '&' }) >= 0 {
+			kept = append(kept, w)
+		}
+	}
+	s = strings.Join(kept, " ")
 	s = strings.TrimLeftFunc(s, func(r rune) bool { return !keepStart(r) })
 	s = strings.TrimRightFunc(s, func(r rune) bool { return !keepEnd(r) })
 	// a lone dot left over (":. TITLE .:") but not an initial ("JR.")

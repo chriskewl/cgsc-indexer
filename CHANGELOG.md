@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A match now sets the Title too, in MusicBrainz's spelling ("Don't Rock the Jukebox", not the title card's
+  "DON'T ROCK <<>> THE JUKEBOX"); pieces matched to a composition keep the card's title. Symbols standing alone
+  inside a title ("<<>>") are left out. A "reprise" is another version, not the original.
+- Command line: `-propose FILE.zip` writes what a run would change to a changes file, for Import's Reconcile
+  screen, instead of changing the index files.
 - Sharing with a curator. Settings, Files: **Your Name**, and **I Keep the Catalog (Curator)**.
   - The curator's **Publish Catalog** adds a catalog version (catalog.json); importing it makes it your starting
     point (baseline).

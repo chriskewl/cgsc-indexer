@@ -41,6 +41,7 @@ func runCLI(args []string) int {
 	keyfile := fs.String("keyfile", "", "a file holding the server's access key")
 	work := fs.String("work", "", "folder for backups, saved answers and requests.log")
 	scan := fs.Bool("scan", false, "scan the folders first")
+	propose := fs.String("propose", "", "don't change the index files: write what would change to this changes zip, for Import")
 	noMatch := fs.Bool("nomatch", false, "only scan; don't look anything up")
 	all := fs.Bool("all", false, "with no folders named: every folder of the archive, not only those with an index.csv")
 	redo := fs.Bool("redo", false, "Retry Unmatched: look up review and none songs again")
@@ -63,6 +64,9 @@ func runCLI(args []string) int {
 	a := &App{cfgDir: dir, mb: newMB(filepath.Join(dir, "musicbrainz-cache.json")), cli: true}
 	a.settings.Archive = filepath.Clean(*archive)
 	a.since = *since
+	if *propose != "" {
+		a.propose = &proposals{by: "CGSC Indexer (MusicBrainz check)"}
+	}
 	a.mb.Notify = func(msg string) { a.logf("%s", msg) }
 	if *server != "" {
 		key := ""
@@ -106,6 +110,13 @@ func runCLI(args []string) int {
 		a.matchJob(folders, *redo, *auto)(ctx)
 	}
 	a.mb.save()
+	if a.propose != nil {
+		if p, err := a.propose.write(*propose); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		} else if p != "" {
+			a.logf("Suggestions: %d changes in %d songs, in %s (open it with Import).", len(a.propose.lines), a.propose.songs, p)
+		}
+	}
 	a.logf("Done in %s.", time.Since(start).Round(time.Second))
 	return 0
 }
