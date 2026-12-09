@@ -300,7 +300,7 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 				return
 			}
 			fails = 0
-			if wasAuto && work["MATCH"] != MatchAuto {
+			if wasAuto && !betterMatch(row, work) {
 				counts["kept"]++ // nothing better found: the earlier match stays
 				return
 			}
@@ -355,6 +355,29 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 			a.logf("Automatic matches redone: %d now point to a different recording or composition; %d kept as they were (the new lookup wasn't sure).", counts["changed"], counts["kept"])
 		}
 	}
+}
+
+// betterMatch tells whether a new automatic lookup should replace an earlier
+// automatic match (Redo Automatic Matches). Only when it's surer to be the
+// original: matched to the composition now, or to a recording first released
+// earlier (or with a year where the old had none). A later year, or the same
+// one, keeps the old match: a server whose index is incomplete, or a remaster
+// ranked higher, mustn't undo a good match.
+func betterMatch(old, nw Row) bool {
+	if nw["MATCH"] != MatchAuto {
+		return false
+	}
+	if nw["MB_TYPE"] == "work" && old["MB_TYPE"] != "work" {
+		return true
+	}
+	if nw["MB_ID"] == old["MB_ID"] {
+		return true // the same one, its tags read again
+	}
+	oy, ny := old["YR"], nw["YR"]
+	if ny == "" {
+		return false
+	}
+	return oy == "" || ny < oy
 }
 
 // ---------------------------------------------------------------- HTTP

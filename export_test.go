@@ -80,3 +80,22 @@ func TestImportIndexes(t *testing.T) {
 		}
 	}
 }
+
+func TestBetterMatch(t *testing.T) {
+	old := Row{"MATCH": "auto", "MB_ID": "a", "YR": "1987"}
+	for _, c := range []struct {
+		nw   Row
+		want bool
+	}{
+		{Row{"MATCH": "auto", "MB_ID": "b", "YR": "1991"}, false}, // a live album later: keep
+		{Row{"MATCH": "auto", "MB_ID": "b", "YR": "1987"}, false},
+		{Row{"MATCH": "auto", "MB_ID": "b", "YR": "1986"}, true},
+		{Row{"MATCH": "auto", "MB_ID": "b", "YR": ""}, false},
+		{Row{"MATCH": "review", "MB_ID": "b", "YR": "1970"}, false},
+		{Row{"MATCH": "auto", "MB_ID": "w", "MB_TYPE": "work", "YR": "1810"}, true},
+	} {
+		if got := betterMatch(old, c.nw); got != c.want {
+			t.Errorf("%v: %v", c.nw, got)
+		}
+	}
+}

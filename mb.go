@@ -599,6 +599,7 @@ type mbRecording struct {
 	Genres           []mbGenre        `json:"genres"`
 	Tags             []mbGenre        `json:"tags"`
 	Relations        []mbRelation     `json:"relations"`
+	Video            bool             `json:"video"`
 }
 
 type mbGenre struct {
@@ -652,11 +653,17 @@ func (m *MB) Search(title, artist string) ([]mbRecording, error) {
 
 // search is Search; fresh asks MusicBrainz again instead of using the cache.
 func (m *MB) search(title, artist string, fresh bool) ([]mbRecording, error) {
+	return m.searchQ(title, artist, "", fresh)
+}
+
+// searchQ is search with an extra Lucene clause (" AND status:official").
+func (m *MB) searchQ(title, artist, extra string, fresh bool) ([]mbRecording, error) {
 	title, artist = undecorate(title), undecorate(artist)
 	q := "recording:" + luceneQuote(title)
 	if artist != "" {
 		q += " AND artist:" + luceneQuote(artist)
 	}
+	q += extra
 	body, err := m.fetchCached("/recording", url.Values{"query": {q}, "limit": {searchLimit(artist)}}, fresh)
 	if err != nil {
 		return nil, err
@@ -668,6 +675,66 @@ func (m *MB) search(title, artist string, fresh bool) ([]mbRecording, error) {
 		return nil, err
 	}
 	return res.Recordings, nil
+}
+
+// searchOriginal finds and ranks a song's recordings. A search returns 25 at
+// most, and for a famous song those can all be remasters, compilations,
+// videos and demos while the original sits further down. So when the best
+// that agrees with the song isn't an original studio recording, it asks
+// again for official album/single/EP recordings only; and when it is, it
+// asks for official ones first released before it, in case an older one
+// (the real original) didn't make the first list.
+func (m *MB) searchOriginal(title, artist string, fresh bool) ([]mbRecording, error) {
+	recs, err := m.search(title, artist, fresh)
+	if err != nil {
+		return nil, err
+	}
+	if len(recs) == 0 && artist != "" {
+		recs, err = m.search(title, "", fresh)
+		return rankCandidates(recs, title, artist), err
+	}
+	recs = rankCandidates(recs, title, artist)
+	if artist == "" {
+		return recs, nil
+	}
+	best := func() (mbRecording, bool) {
+		for _, r := range recs {
+			if titleMatches(title, r.Title) && artistMatches(artist, creditName(r.ArtistCredit)) {
+				return r, true
+			}
+		}
+		return mbRecording{}, false
+	}
+	add := func(extra string) error {
+		more, err := m.searchQ(title, artist, extra, fresh)
+		if err != nil {
+			return err
+		}
+		seen := map[string]bool{}
+		for _, r := range recs {
+			seen[r.ID] = true
+		}
+		for _, r := range more {
+			if !seen[r.ID] {
+				recs = append(recs, r)
+			}
+		}
+		recs = rankCandidates(recs, title, artist)
+		return nil
+	}
+	if b, ok := best(); !ok || originality(b) < 2 {
+		if err := add(" AND status:official AND primarytype:(album OR single OR ep) AND video:false"); err != nil {
+			return nil, err
+		}
+	}
+	if b, ok := best(); ok && len(b.FirstReleaseDate) >= 4 {
+		if y, err := strconv.Atoi(b.FirstReleaseDate[:4]); err == nil && y > 1900 {
+			if err := add(fmt.Sprintf(" AND status:official AND video:false AND firstreleasedate:[* TO %d-12-31]", y-1)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return recs, nil
 }
 
 // searchLimit is how many recordings a search asks for: 25 when the artist
@@ -809,7 +876,7 @@ func hasType(r mbRelease, t string) bool {
 
 // reNotOriginal finds the words MusicBrainz uses (in a recording's title or
 // disambiguation) for versions that aren't the original studio recording.
-var reNotOriginal = regexp.MustCompile(`(?i)\b(live|demo|remix|karaoke|instrumental|acoustic|re-?record(ed|ing)?|rehearsal|session|take \d+|unplugged|cover|tribute|medley|a cappella|in the style of|originally performed)\b`)
+var reNotOriginal = regexp.MustCompile(`(?i)\b(live|demo|remix|\d{4} (re)?mix|early version|alternate|outtake|karaoke|instrumental|acoustic|re-?record(ed|ing)?|rehearsal|session|take \d+|unplugged|cover|tribute|medley|a cappella|in the style of|originally performed)\b`)
 
 // originality rates how likely a recording is the original studio version:
 // 2 = it came out on an album, single or EP of its own and isn't marked
@@ -817,6 +884,9 @@ var reNotOriginal = regexp.MustCompile(`(?i)\b(live|demo|remix|karaoke|instrumen
 // 0 = it's marked as a live, demo, remix, karaoke... version, or only on
 // live albums and bootlegs.
 func originality(r mbRecording) int {
+	if r.Video {
+		return 0 // a music video, not the record
+	}
 	if reNotOriginal.MatchString(r.Disambiguation) || reNotOriginal.MatchString(stripParts(r.Title)) {
 		return 0
 	}
@@ -873,10 +943,13 @@ func rankCandidates(recs []mbRecording, title, artist string) []mbRecording {
 	for _, r := range recs {
 		a := 0
 		if titleMatches(title, r.Title) {
-			a += 2
+			a += 3
 		}
 		if artistMatches(artist, creditName(r.ArtistCredit)) {
-			a++
+			a += 2
+			if norm(artist) == norm(creditName(r.ArtistCredit)) {
+				a++ // the artist alone, not "Ironik feat. Elton John"
+			}
 		}
 		l = append(l, sc{r, a, originality(r)})
 	}
@@ -1065,22 +1138,15 @@ func (m *MB) MatchRow(r Row, fresh bool) error {
 		}
 	}
 	r["MB_TYPE"] = "recording"
-	recs, err := m.search(title, artist, fresh)
+	recs, err := m.searchOriginal(title, artist, fresh)
 	if err != nil {
 		return err
-	}
-	if len(recs) == 0 && artist != "" {
-		recs, err = m.search(title, "", fresh)
-		if err != nil {
-			return err
-		}
 	}
 	if len(recs) == 0 {
 		r["MATCH"] = MatchNone
 		r["MB_ID"], r["MB_TYPE"], r["MB_SCORE"] = "", "", ""
 		return nil
 	}
-	recs = rankCandidates(recs, title, artist)
 	top := recs[0]
 	r["MB_ID"] = top.ID
 	r["MB_SCORE"] = fmt.Sprint(top.Score)
@@ -1121,16 +1187,10 @@ func (m *MB) Candidates(title, artist string) ([]Candidate, error) {
 			out = append(out, c)
 		}
 	}
-	recs, err := m.Search(title, artist)
+	recs, err := m.searchOriginal(title, artist, false)
 	if err != nil {
 		return nil, err
 	}
-	if len(recs) == 0 && artist != "" {
-		if recs, err = m.Search(title, ""); err != nil {
-			return nil, err
-		}
-	}
-	recs = rankCandidates(recs, title, artist)
 	for _, r := range recs {
 		c := toCandidate(r)
 		if c.Note == "" {

@@ -109,12 +109,11 @@ func whyCLI(args []string) int {
 	if len(args) > 3 {
 		artist = args[3]
 	}
-	recs, err := m.search(args[2], artist, true)
+	recs, err := m.searchOriginal(args[2], artist, true)
 	if err != nil {
 		fmt.Println(err)
 		return 1
 	}
-	recs = rankCandidates(recs, args[2], artist)
 	for i, r := range recs {
 		if i >= 12 {
 			break
