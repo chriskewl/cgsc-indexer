@@ -142,6 +142,11 @@ func keepFromOld(old, nw Row) {
 	if autoOriginal {
 		return
 	}
+	// a lookup that found only maybes, made with search terms this version
+	// reads differently: look it up again with the new ones
+	if old["MATCH"] == MatchReview && !sameQuery {
+		return
+	}
 	byHand := old["MATCH"] == MatchManual || old["MATCH"] == MatchOriginal
 	if !sameMusic && !sameQuery && !byHand {
 		return // a different song now: look it up again (hand-set tags are always kept)

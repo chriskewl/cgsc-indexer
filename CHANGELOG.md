@@ -34,6 +34,16 @@ First release.
   whole CGSC's would fill gigabytes). Every request is logged in requests.log: server, status, time.
 - Every MusicBrainz error names the server it came from: "Your MusicBrainz server (mb.example.com): didn't answer
   within 30 seconds" or "MusicBrainz.org: busy (503)", in the Log, the review screen and Test Connection.
+- Better search terms from the song's text: "SUNG BY" / "AS RECORDED BY" names the artist; a line under the title
+  in brackets or quotes, "FROM ...", or "THEME FROM ..." is skipped when looking for the artist (the line after it
+  is tried); "MUSIC GEORGE MICHAEL" searches for George Michael. Songs left at Needs Review get the new search
+  terms on the next Scan and are looked up again (rows refresh: format version 7).
+- An original studio recording whose title and artist both agree is matched automatically at 20 points under the
+  score setting (MusicBrainz scores "Gloria Estefan and Miami Sound Machine" lower for "Miami Sound Machine").
+- If your server's work search isn't working (its work index not loaded) while the rest answers, pieces are
+  matched to recordings for the time being, without counting against the server.
+- Command line, for batch runs: `cgsc-indexer match -archive DIR -server URL -keyfile FILE [-scan] [-redo] [-auto]
+  [-since "DATE"] [folder ...]`.
 - An error never marks a song No Match: it stays as it was (pending stays pending), for the next Match to redo.
 - Smarter matching: the original studio recording wins over compilations, live, demo, remix, karaoke and
   re-recorded versions, even when they score 100 (ranked by: title and artist agree, then original-ness, then the

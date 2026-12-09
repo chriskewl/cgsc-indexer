@@ -42,6 +42,7 @@ type MB struct {
 	homeOff      bool      // failed over to MusicBrainz.org until your server answers again
 	homeGen      int       // which failover the checking goroutine belongs to
 	canaryAt     time.Time // when yours last found "Yesterday" (its search index works)
+	workNoteAt   time.Time // when the Log last said its work search is out
 	logMu        sync.Mutex
 	MinScore     int       // automatic matches need this MusicBrainz score or more
 	Notify       func(string)
@@ -108,7 +109,11 @@ func (m *MB) fetchCached(path string, q url.Values, fresh bool) ([]byte, error) 
 	var err error
 	save := true
 	if own, okey := m.ownServer(); own != "" {
-		body, err = m.fromHome(own+path+"?"+q.Encode(), okey)
+		if path == "/work" && q.Has("query") {
+			body, err = m.fetch(own+path+"?"+q.Encode(), okey) // no retries: see below
+		} else {
+			body, err = m.fromHome(own+path+"?"+q.Encode(), okey)
+		}
 		switch {
 		case err == nil && path == "/recording" && q.Has("query") && emptySearch(body) && !m.ownSearchWorks(own, okey):
 			// found nothing, and its search index is empty too (still loading,
@@ -121,6 +126,12 @@ func (m *MB) fetchCached(path string, q url.Values, fresh bool) ([]byte, error) 
 			save = false
 		case isKeyError(err):
 			return nil, err // never fall back: the key needs fixing
+		case path == "/work" && q.Has("query"):
+			if _, down := isUnavailable(err); down {
+				// its work search is out (that search index not loaded yet, say)
+				// while the rest answers: skip it, don't count it against the server
+				return nil, &workSearchError{err}
+			}
 		default:
 			if _, down := isUnavailable(err); down {
 				m.homeFailed(err)
@@ -1071,7 +1082,15 @@ func (m *MB) MatchRow(r Row, fresh bool) error {
 	top := recs[0]
 	r["MB_ID"] = top.ID
 	r["MB_SCORE"] = fmt.Sprint(top.Score)
-	if artist != "" && top.Score >= m.minScore() && titleMatches(title, top.Title) && artistMatches(artist, creditName(top.ArtistCredit)) {
+	// MusicBrainz scores a recording lower when its credit has more names than
+	// the search ("Gloria Estefan and Miami Sound Machine" for "Miami Sound
+	// Machine"), so an original studio recording whose title and artist both
+	// agree needs 20 points less
+	need := m.minScore()
+	if originality(top) == 2 {
+		need -= 20
+	}
+	if artist != "" && top.Score >= need && titleMatches(title, top.Title) && artistMatches(artist, creditName(top.ArtistCredit)) {
 		d, err := m.Details(top.ID, &top)
 		if err != nil {
 			return err
@@ -1179,6 +1198,12 @@ type mbWork struct {
 	Disambiguation string      `json:"disambiguation"`
 	Relations      []mbWorkRel `json:"relations"`
 }
+
+// workSearchError: your server answers, but its work search doesn't (its
+// work index isn't loaded). Pieces are then matched to recordings.
+type workSearchError struct{ err error }
+
+func (e *workSearchError) Error() string { return e.err.Error() }
 
 // recordsBegan: a composer born before this year wrote the piece before it
 // could have been recorded by its first performers.
@@ -1290,6 +1315,19 @@ func (m *MB) beforeRecords(c mbWorkRel) (bool, error) {
 // predates records. Pop songs fall through to the recording search.
 func (m *MB) findWorks(title, artist string, fresh bool, max int) ([]mbWork, error) {
 	works, err := m.searchWorks(title, artist, fresh)
+	var we *workSearchError
+	if errors.As(err, &we) {
+		m.cfgMu.Lock()
+		say := time.Since(m.workNoteAt) > 10*time.Minute
+		if say {
+			m.workNoteAt = time.Now()
+		}
+		m.cfgMu.Unlock()
+		if say {
+			m.note(fmt.Sprintf("%v: its work search isn't working (its work index may not be loaded), so classical and traditional pieces are matched to recordings for now. Redo Automatic Matches later puts them right.", we.err))
+		}
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

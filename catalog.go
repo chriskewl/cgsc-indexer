@@ -28,7 +28,7 @@ var Columns = []string{
 // RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
 // columns, lengths...). A row with an older IDX is rebuilt on the next scan,
 // keeping its matches and typed tags, even if the song's files are unchanged.
-const RowVersion = "6"
+const RowVersion = "7"
 
 var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
@@ -159,6 +159,13 @@ var (
 	reByName   = regexp.MustCompile(`(?i)\bBY\b[\s:*>]*(.*)$`)
 	reBy      = regexp.MustCompile(`(?i)^[.\s]*(WRITTEN |PERFORMED |COMPOSED |MUSIC |AS PERFORMED )?BY[\s:\-]+(.+)$`)
 	reLetters = regexp.MustCompile(`[A-Za-z]{2}`)
+	// who sings or plays it: "SUNG BY: JANET JACKSON", "AS RECORDED BY", "PERFORMED BY"
+	reSungBy = regexp.MustCompile(`(?i)^\W*(AS |ORIGINALLY )?(SUNG|PERFORMED|RECORDED|MADE FAMOUS|POPULARIZED) BY\b[\s:\-]*(.+)$`)
+	// a line under the title that isn't who made the song: a subtitle in brackets
+	// or quotes, "FROM ...", a "THEME FROM ..." note
+	reNotArtist = regexp.MustCompile(`(?i)^\W*(\(|\[|"|'|FROM\b|THEME\b|LOVE THEME\b|MAIN THEME\b|SONG FROM\b|TITLE SONG\b)|\bTHEME FROM\b`)
+	// "MUSIC GEORGE MICHAEL", "MUSIC: LIONEL RICHIE": the word before the name
+	reMusicLead = regexp.MustCompile(`(?i)^\W*MUSIC\b[\s:\-]*`)
 	reFileTag = regexp.MustCompile(`\s*\([^)]*\)\s*`)
 )
 
@@ -248,8 +255,20 @@ func guessSong(lines []string, base, arranger string) songGuess {
 		}
 		break
 	}
-	// artist: a BY line that is not the arranger's credit
+	// artist: whoever sings or plays it, when the text says ("SUNG BY")
+	for _, l := range lines {
+		if m := reSungBy.FindStringSubmatch(l); m != nil {
+			if a := strings.TrimSpace(reDate.ReplaceAllString(m[3], "")); norm(a) != "" {
+				g.artist = a
+				break
+			}
+		}
+	}
+	// else a BY line that is not the arranger's credit
 	for i, l := range lines {
+		if g.artist != "" {
+			break
+		}
 		if i == titleIdx || reCredit.MatchString(l) {
 			continue
 		}
@@ -261,13 +280,18 @@ func guessSong(lines []string, base, arranger string) songGuess {
 			}
 		}
 	}
-	// else the line right after the title, if it looks like a name
-	if g.artist == "" && titleIdx >= 0 && titleIdx+1 < len(lines) {
-		l := lines[titleIdx+1]
+	// else the line right after the title (or after a subtitle under it), if
+	// it looks like a name
+	for j := titleIdx + 1; g.artist == "" && titleIdx >= 0 && j < len(lines) && j <= titleIdx+2; j++ {
+		l := lines[j]
+		if reNotArtist.MatchString(l) {
+			continue // "(TILL IT'S GONE)", "FROM BEETLEJUICE": look at the next line
+		}
 		if !reCredit.MatchString(l) && !reDate.MatchString(l) && !reOrig.MatchString(l) &&
 			len(strings.Fields(l)) <= 6 && !strings.HasSuffix(strings.ToUpper(l), " BY") {
 			g.artist = l
 		}
+		break
 	}
 	// title from the file name: the first plain line that names someone
 	if g.artist == "" && titleIdx < 0 {
@@ -283,6 +307,7 @@ func guessSong(lines []string, base, arranger string) songGuess {
 			}
 		}
 	}
+	g.artist = reMusicLead.ReplaceAllString(g.artist, "")
 	g.artist = titleCase(cleanArtist(strings.Trim(g.artist, " .,:-"), arranger))
 	return g
 }

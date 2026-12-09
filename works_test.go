@@ -136,3 +136,22 @@ func TestTraditional(t *testing.T) {
 		t.Fatalf("%v", r)
 	}
 }
+
+func TestGuessArtistFixes(t *testing.T) {
+	cases := []struct {
+		lines          []string
+		file, artist   string
+	}{
+		{[]string{"EDGE OF HEAVEN", "MUSIC GEORGE MICHAEL", "SID BY DC STAR & CPR", "NOVEMBER 1986"}, "Edge_of_Heaven", "George Michael"},
+		{[]string{"DON'T KNOW WHAT YOU GOT", "(TILL IT'S GONE)", "CINDERELLA", "6 VOICE BY DC STAR & CPR", "OCTOBER 1988"}, "Dont_know_What_You_Got", "Cinderella"},
+		{[]string{"CONTROL", "WORDS & MUSIC BY: J. HARRIS III", "& T. LEWIS", "SUNG BY: JANET JACKSON", "SID BY: DC STAR & CPR MAR 1987"}, "Control", "Janet Jackson"},
+		{[]string{"CASEY JR.", "FROM \"CASEY JR. CIRCUS TRAIN\"", "SID BY DC STAR & CPR", "MARCH 1987"}, "Casey_Jr", ""},
+		{[]string{"CAN YOU READ MY MIND .", "LOVE THEME FROM SUPERMAN", "SID BY DC STAR & CPR", "JULY 1987"}, "Can_you_Read_my_Mind", ""},
+	}
+	for _, c := range cases {
+		g := guessSong(c.lines, c.file, "DC Star & CPR")
+		if g.artist != c.artist {
+			t.Errorf("%s: artist %q, want %q", c.file, g.artist, c.artist)
+		}
+	}
+}

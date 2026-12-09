@@ -116,3 +116,23 @@ func TestErrorsNameTheServer(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestWorkSearchOutIsSkipped(t *testing.T) {
+	m, org := breakerSetup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws/2/work" {
+			w.WriteHeader(503)
+			return
+		}
+		w.Write([]byte(`{"recordings":[{"id":"r","score":100,"title":"Yesterday","artist-credit":[{"name":"The Beatles"}]}]}`))
+	})
+	m.canaryAt = time.Now()
+	for i := 0; i < 4; i++ {
+		r := Row{"Q_TITLE": "Yesterday", "Q_ARTIST": "The Beatles"}
+		if err := m.MatchRow(r, false); err != nil || r["MB_TYPE"] != "recording" {
+			t.Fatalf("%v %v", err, r)
+		}
+	}
+	if !m.UsingOwn() || atomic.LoadInt32(org) != 0 {
+		t.Fatal("a missing work index shouldn't fail the server over")
+	}
+}

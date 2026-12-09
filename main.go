@@ -79,6 +79,8 @@ type App struct {
 	everOpen bool
 	wavMu    sync.Mutex
 	wavCache []wavEntry
+	cli      bool   // run from the command line: log to the console too
+	since    string // command line: skip songs matched at or after this MATCH_DATE
 }
 
 func (a *App) root() string {
@@ -97,6 +99,9 @@ func (a *App) logf(format string, args ...any) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := fmt.Sprintf(format, args...)
+	if a.cli {
+		fmt.Println(time.Now().Format("15:04:05"), s)
+	}
 	a.job.Log = append(a.job.Log, s)
 	if len(a.job.Log) > 400 {
 		a.job.Log = a.job.Log[len(a.job.Log)-400:]
@@ -193,6 +198,9 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 			}
 			for _, r := range rows {
 				m := r["MATCH"]
+				if a.since != "" && r["MATCH_DATE"] >= a.since {
+					continue
+				}
 				if m == "" || m == MatchPending || (redo && (m == MatchReview || m == MatchNone)) || (redoAuto && m == MatchAuto) {
 					list = append(list, todo{f, r["FILE"], r["SOURCE"]})
 				}
@@ -1088,6 +1096,9 @@ func openWindow(url, cfgDir string) {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "match" {
+		os.Exit(runCLI(os.Args[2:]))
+	}
 	cfg, err := os.UserConfigDir()
 	if err != nil {
 		cfg = "."
