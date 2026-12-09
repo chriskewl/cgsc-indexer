@@ -37,8 +37,8 @@ func fullYear(s string) (int, bool) {
 	if err != nil {
 		return 0, false
 	}
-	if len(s) == 2 { // the .SAX spec: 19xx, or 20xx when 19xx would be before 1985 (SIDs are still being made)
-		if y >= 85 {
+	if len(s) == 2 { // the .SAX spec: '80-'99 are 19xx, '00-'79 are 20xx (SIDs are still being made)
+		if y >= 80 {
 			y += 1900
 		} else {
 			y += 2000

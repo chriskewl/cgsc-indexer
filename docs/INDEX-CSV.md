@@ -31,7 +31,7 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 | `AL` | Album |
 | `YR` | Year of the song |
 | `RD` | Released: the date a `.SAX` was packaged, `YYYY-MM-DD` (blank for loose files) |
-| `SD` | SID date: when the arrangement came out, from its title card (else its `.WDS`; a `.SAX`'s own SD wins), ISO 8601 `YYYY-MM`, or `YYYY` when only the year is known. "JANUARY 1985", "JAN. '85", "01/85", "1/1985" read as `1985-01`; a full date keeps month and year; two-digit years are 19xx, or 20xx when 19xx would be before 1985 ("10/10/11" is `2011-10`); Halloween is 10, Christmas 12. A typed SD is never overwritten |
+| `SD` | SID date: when the arrangement came out, from its title card (else its `.WDS`; a `.SAX`'s own SD wins), ISO 8601 `YYYY-MM`, or `YYYY` when only the year is known. "JANUARY 1985", "JAN. '85", "01/85", "1/1985" read as `1985-01`; a full date keeps month and year; two-digit years: '80-'99 are 19xx, '00-'79 are 20xx ("10/10/11" is `2011-10`); a year before 1985, Sidplayer's first, is taken for the song's own year, not a SID date; Halloween is 10, Christmas 12. A typed SD is never overwritten |
 | `GN` | Genre |
 | `BP` | BPM: how fast the SID plays, worked out from its own Sidplayer tempo (TEM, and JIF) — a whole note lasts TEM player calls — as quarter notes a minute, folded into 50-240; the tempo it plays longest when it changes. This is the tempo of what you hear, which can differ from the original record. A `.SAX`'s own BP, or one typed by hand, is kept |
 | `CO` | Composer: from the song's text ("MUSIC BY…", "WORDS AND MUSIC BY…") or MusicBrainz |
