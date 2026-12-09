@@ -21,6 +21,17 @@ import (
 // -all, every folder). -work holds the backups, the saved answers and
 // requests.log (default: the usual settings folder).
 func runCLI(args []string) int {
+	if len(args) > 0 && args[0] == "-bpm" { // cgsc-indexer match -bpm FILE.mus ...
+		for _, f := range args[1:] {
+			d, err := os.ReadFile(f)
+			if err != nil {
+				fmt.Println(f, err)
+				continue
+			}
+			fmt.Printf("%4d  %s\n", songTempo([]part{{1, d}}), f)
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "-why" {
 		return whyCLI(args[1:])
 	}

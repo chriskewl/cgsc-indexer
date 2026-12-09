@@ -28,7 +28,7 @@ var Columns = []string{
 // RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
 // columns, lengths...). A row with an older IDX is rebuilt on the next scan,
 // keeping its matches and typed tags, even if the song's files are unchanged.
-const RowVersion = "10"
+const RowVersion = "11"
 
 var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "SD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
@@ -1160,6 +1160,11 @@ func setTiming(r Row, parts []part) {
 		r["LN"], r["ME"], r["LENGTH"] = "", "", "endless"
 	case ln > 0:
 		r["LN"], r["ME"], r["LENGTH"] = strconv.Itoa(ln), strconv.Itoa(me), ticksToMSS(ln)
+	}
+	if r["BP"] == "" { // a .SAX's own, or one typed by hand, stays
+		if bpm := songTempo(parts); bpm > 0 {
+			r["BP"] = strconv.Itoa(bpm)
+		}
 	}
 }
 

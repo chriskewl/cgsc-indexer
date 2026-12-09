@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **BP** (BPM) is filled from each song's own Sidplayer tempo: how fast the SID plays, in quarter notes a minute
+  (a whole note lasts TEM player calls; JIF sets the call rate), folded into 50-240. It's the tempo of what you
+  hear, which can differ from the original record. A .SAX's own BP, or one typed, is kept. Rows refresh on the
+  next Scan (format version 11).
 - New column **SD**, the SID date (.SAX spec, "Dates"): when the arrangement came out, read from its title card
   (else its .WDS; a .SAX's own SD wins), as `YYYY-MM`, or `YYYY` when only the year is known. Month names,
   abbreviations, misspellings and numbers all count ("JAN. '85", "01/85", "10-31-86", "MARCH 17, 1987");

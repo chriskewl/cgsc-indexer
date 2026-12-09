@@ -33,7 +33,7 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 | `RD` | Released: the date a `.SAX` was packaged, `YYYY-MM-DD` (blank for loose files) |
 | `SD` | SID date: when the arrangement came out, from its title card (else its `.WDS`; a `.SAX`'s own SD wins), ISO 8601 `YYYY-MM`, or `YYYY` when only the year is known. "JANUARY 1985", "JAN. '85", "01/85", "1/1985" read as `1985-01`; a full date keeps month and year; two-digit years are 19xx; Halloween is 10, Christmas 12. A typed SD is never overwritten |
 | `GN` | Genre |
-| `BP` | BPM |
+| `BP` | BPM: how fast the SID plays, worked out from its own Sidplayer tempo (TEM, and JIF) — a whole note lasts TEM player calls — as quarter notes a minute, folded into 50-240; the tempo it plays longest when it changes. This is the tempo of what you hear, which can differ from the original record. A `.SAX`'s own BP, or one typed by hand, is kept |
 | `CO` | Composer: from the song's text ("MUSIC BY…", "WORDS AND MUSIC BY…") or MusicBrainz |
 | `LY` | Lyricist (who wrote the original song's words): from the song's text ("WORDS BY…", "LYRICS BY…", also in the `.WDS`) or MusicBrainz |
 | `AN` | Arranger (SIDranged by): the composer folder's name for loose files |
@@ -59,7 +59,7 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 | `MB_SCORE` | MusicBrainz's score for that recording or work (0-100) |
 | `SIG` | A fingerprint of the song's files (names, sizes, dates), used to notice changes |
 | `STATUS` | `OK`, or the problems found (a voice that doesn't end in HLT, a picture that can't be read, parts after a gap) |
-| `IDX` | The row's format version (now `10`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
+| `IDX` | The row's format version (now `11`). Rows from an older cgsc-indexer are rebuilt on the next scan, keeping their matches and tags |
 
 All tags are plain ASCII, 64 bytes at most, in the set the `.SAX` spec allows (space, A-Z, a-z, 0-9 and
 punctuation except `\ ^ _ ` { | } ~`). Accented letters are turned into plain ones.
