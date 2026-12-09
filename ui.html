@@ -61,6 +61,20 @@
   .songtools .title { font-weight: 600; margin-right: 8px; }
   .songs { overflow: auto; flex: 1; }
   .songs tr { cursor: pointer; }
+  .box.recon { width: 900px; max-height: 88vh; }
+  .rcsum li { margin: 3px 0; }
+  .rcsum .big { font-size: 15px; font-weight: 600; margin: 10px 0 4px; }
+  .rccard { display: flex; gap: 14px; margin: 6px 0 12px; }
+  .rccard pre { margin: 0; flex: 1; max-height: 150px; overflow: auto; background: #0b1020; border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 12px; white-space: pre-wrap; }
+  .rccard img { width: 160px; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 4px; align-self: flex-start; }
+  table.rct { width: 100%; border-collapse: collapse; }
+  table.rct th, table.rct td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  table.rct th { color: var(--dim); font-weight: 500; font-size: 12px; }
+  table.rct td.pick { cursor: pointer; border-radius: 4px; }
+  table.rct td.pick.on { background: #1d3a2a; outline: 1px solid var(--ok); }
+  table.rct td input { width: 100%; }
+  .stale { color: #f0b54a; font-size: 11px; }
+  .vbadge { color: var(--ok); font-weight: 600; }
   .importbox { border: 1px solid var(--line); border-radius: 8px; padding: 6px 14px; margin: 6px 0 10px; background: var(--panel2); }
   .importbox ul { margin: 4px 0; padding-left: 20px; }
   .importbox p { margin: 6px 0; }
@@ -245,6 +259,7 @@
           <option value="matched">Matched</option>
           <option value="auto">Automatic</option>
           <option value="manual">Manual</option>
+          <option value="verified">Verified</option>
           <option value="original">Original</option>
           <option value="pending">Pending</option>
           <option value="problems">Problems</option>
@@ -330,6 +345,7 @@
     <button onclick="saveTags('original')" title="An original song: no lookup needed">Original Song</button>
     <button onclick="saveTags('none')" title="Leave as not found">No Match</button>
     <span class="sp"></span>
+    <label id="verWrap" title="As the catalog's curator: this song is settled. Imports always ask before changing it"><input type="checkbox" id="verified"> Verified</label>
     <button onclick="saveTags('manual', false)" title="Save the tags and stay on this song">Save</button>
     <button class="primary" onclick="saveTags('manual', true)">Save and Next</button>
   </div>
@@ -356,17 +372,17 @@
       <div class="srow"><span class="muted">Archive</span><span class="spath" id="setArchive">No archive chosen</span>
         <button onclick="closeModal('settings'); openBrowse()">Choose Archive…</button>
         <button onclick="api('/api/openfolder', {}).catch(e => toast(e.message))">Open in Explorer</button></div>
-      <div class="srow"><button onclick="exportIndexes(this)">Export Index Files…</button>
-        <span class="muted">Packs every folder's index.csv, and folders.csv, into a zip beside the archive, folders and all. Whoever gets it unzips it where their CGSC folder is.</span></div>
+      <div class="srow"><label for="setName">Your Name</label><input type="text" id="setName" maxlength="40" style="width:220px" placeholder="Shown on what you share"></div>
+      <label class="sradio"><input type="checkbox" id="setCurator" onchange="showShare()">
+        <span><b>I Keep the Catalog (Curator)</b><br><span class="muted">You publish the catalog everyone starts from, mark songs Verified, and bring in the changes people send you.</span></span></label>
+      <div class="srow"><button onclick="exportIndexes(this)" id="exportBtn">Export Index Files…</button>
+        <span class="muted" id="exportDesc"></span></div>
+      <div class="srow" id="changesRow"><button onclick="exportChanges(this)">Export My Changes…</button>
+        <span class="muted" id="changesDesc"></span></div>
       <div class="srow" id="exportNote" style="display:none"><span id="exportText"></span><button id="exportShow">Show in Explorer</button></div>
-      <div class="srow"><button onclick="$('importFile').click()">Import Index Files…</button>
+      <div class="srow"><button onclick="$('importFile').click()">Import…</button>
         <input type="file" id="importFile" accept=".zip" style="display:none" onchange="importPick(this)">
-        <span class="muted">Takes matches from someone else's export. Yours made by hand are never replaced; a song takes theirs only when it's better (by hand beats automatic beats Needs Review).</span></div>
-      <div class="importbox" id="importBox" style="display:none">
-        <div id="importText"></div>
-        <div class="srow"><span style="flex:1"></span><button onclick="importCancel()">Cancel</button><button class="primary" id="importGo" onclick="importApply()">Import</button></div>
-      </div>
-
+        <span class="muted">A published catalog, someone's index files, or someone's changes. Blanks fill in by themselves; anything that would replace what you have is shown side by side for you to decide.</span></div>
 
       <h3>MusicBrainz Server</h3>
       <label class="sradio"><input type="radio" name="mbsrv" value="official" id="mbOfficial">
@@ -401,6 +417,13 @@
   </div>
 </div>
 
+<div class="modal" id="recon">
+  <div class="box recon">
+    <div class="dhead"><h2 id="rcTitle">Import</h2><button onclick="rcCancel()">Cancel</button></div>
+    <div class="dbody" id="rcBody"></div>
+    <div class="dfoot" id="rcFoot"></div>
+  </div>
+</div>
 <div class="modal" id="about">
   <div class="box about">
     <div class="dhead"><h2>About</h2><button onclick="closeModal('about')">Close</button></div>
@@ -545,6 +568,7 @@ function filtered() {
     if (f === "original" && s.MATCH !== "original") return false;
     if (f === "auto" && s.MATCH !== "auto") return false;
     if (f === "manual" && s.MATCH !== "manual") return false;
+    if (f === "verified" && s.VERIFIED !== "Y") return false;
     if (f === "pending" && !(s.MATCH === "pending" || !s.MATCH)) return false;
     if (f === "problems" && s.STATUS === "OK") return false;
     if (q && !(s.FILE + " " + s.TI + " " + s.AR + " " + s.AL + " " + s.TEXT).toLowerCase().includes(q)) return false;
@@ -572,7 +596,7 @@ const COLS = [
   {k: "LYRICS", w: 58, h: "Lyrics", key: s => s.LYRICS ? 1 : null, td: s => `<td>${s.LYRICS ? "✓" : ""}</td>`},
   {k: "PI", w: 110, h: "Picture", key: picName, td: s => `<td>${picName(s)}</td>`},
   {k: "LENGTH", w: 68, h: "Length", key: s => mss(s.LENGTH), td: s => `<td>${esc(s.LENGTH)}</td>`},
-  {k: "MATCH", w: 84, h: "Match", key: s => s.MATCH || "pending", td: s => `<td><span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span></td>`},
+  {k: "MATCH", w: 84, h: "Match", key: s => s.MATCH || "pending", td: s => `<td><span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span>${s.VERIFIED === "Y" ? ' <span class="vbadge" title="Verified by the curator">✓</span>' : ""}</td>`},
   {k: "MATCH_DATE", w: 132, h: "Match Date", key: s => s.MATCH_DATE, td: s => `<td class="muted" style="white-space:nowrap">${esc(s.MATCH_DATE)}</td>`},
   {k: "STATUS", w: 110, h: "Status", key: s => s.STATUS, td: s => `<td class="${s.STATUS === "OK" ? "muted" : "bad"}" title="${esc(s.STATUS)}">${esc(s.STATUS)}</td>`},
   // hidden until chosen (right-click a heading)
@@ -698,6 +722,8 @@ const ICON_PLAY = "M8 5v14l11-7z", ICON_PAUSE = "M6 19h4V5H6v14zm8-14v14h4V5h-4z
 const ICON_VOL = "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z";
 const ICON_MUTE = "M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z";
 let sidModel = "8580", seeking = false;
+let isCurator = false;
+api("/api/settings").then(st => { isCurator = !!st.curator; }).catch(() => {});
 try { sidModel = localStorage.getItem("sid") || "8580"; } catch (e) {}
 const mmss = t => (!isFinite(t) || t < 0) ? "–" : Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 function setRange(el, frac) { el.style.setProperty("--p", (Math.max(0, Math.min(1, frac)) * 100) + "%"); }
@@ -846,8 +872,9 @@ function openSong(i) {
   $("dtext").textContent = (s.TEXT || "(no description text)").split(" | ").join("\n");
   const parts = s.PARTS == 1 ? "mono" : s.PARTS == 2 ? "stereo" : s.PARTS + " SIDs";
   $("dfacts").innerHTML = `${esc(s.FOLDER)} / <b>${esc(s.FILE)}</b> · ${parts}${s.LYRICS ? " · lyrics" : ""}${s.LENGTH ? " · " + esc(s.LENGTH) : ""}
-    · <span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span>${s.STATUS !== "OK" ? '<br><span class="bad">' + esc(s.STATUS) + "</span>" : ""}`;
+    · <span class="pill m-${esc(s.MATCH || "pending")}">${esc(s.MATCH || "pending")}</span>${s.VERIFIED === "Y" ? ' <span class="vbadge" title="Settled by the catalog\'s curator">✓ Verified</span>' : ""}${s.STATUS !== "OK" ? '<br><span class="bad">' + esc(s.STATUS) + "</span>" : ""}`;
   showPictures(s);
+  $("verWrap").style.display = isCurator ? "" : "none"; $("verified").checked = s.VERIFIED === "Y";
   $("qtitle").value = s.Q_TITLE || s.TI || ""; $("qartist").value = s.Q_ARTIST || "";
   // "Synced by" is who timed the .WDS lyrics: shown only for songs that have them
   $("tags").innerHTML = TAGS.filter(([k]) => k !== "SY" || s.LYRICS === "Y")
@@ -911,7 +938,8 @@ async function saveTags(matchVal, next) {
   const tags = {Q_TITLE: $("qtitle").value, Q_ARTIST: $("qartist").value};
   TAGS.forEach(([k]) => { const el = $("t_" + k); if (el) tags[k] = el.value; });
   try {
-    const row = await api("/api/save", {folder: s.FOLDER, file: s.FILE, source: s.SOURCE, match: matchVal, tags});
+    const row = await api("/api/save", {folder: s.FOLDER, file: s.FILE, source: s.SOURCE, match: matchVal, tags,
+      verified: isCurator ? $("verified").checked : undefined});
     replaceSong(row);
     toast("Saved " + (row.TI || row.FILE));
     loadFolders();
@@ -956,55 +984,162 @@ document.addEventListener("click", e => {
   api("/api/openurl", {url: a.href}).catch(() => window.open(a.href, "_blank"));
 });
 // ---- settings ----
-let importData = null;
-async function importSend(apply) {
-  const r = await fetch("/api/import" + (apply ? "?apply=1" : ""), {method: "POST", headers: {"Content-Type": "application/zip"}, body: importData});
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || r.statusText);
-  return j;
-}
-function importSummary(r, done) {
-  const n = (x, one, many) => x + " " + (x === 1 ? one : many);
-  let h = "<p>" + (done ? "<b>✓ Imported.</b> " : "") + n(r.folders, "folder", "folders") + " in the zip " + (r.folders === 1 ? "is" : "are") + " in your collection.</p><ul>";
-  h += "<li>" + (done ? "Took" : "Will take") + " the match for " + n(r.taken, "song", "songs") + (r.takenByHand ? " (" + r.takenByHand + " matched by hand)" : "") + ".</li>";
-  if (r.kept) h += "<li>" + n(r.kept, "song keeps", "songs keep") + " yours: as good or better.</li>";
-  if (r.toScan && !done) h += "<li>" + n(r.toScan, "of your folders isn't", "of your folders aren't") + " scanned yet; " + (r.toScan === 1 ? "it's" : "they're") + " scanned first (the count above assumes the same songs).</li>";
-  if (r.different) h += "<li>" + n(r.different, "song has", "songs have") + " the same name but different music: left alone.</li>";
-  if (r.notHere) h += "<li>" + n(r.notHere, "song", "songs") + " in the zip " + (r.notHere === 1 ? "isn't" : "aren't") + " in your folders.</li>";
-  if (r.missing && r.missing.length) h += `<li title="${esc(r.missing.join("\n"))}">` + n(r.missing.length, "folder", "folders") + " in the zip you don't have: skipped.</li>";
-  h += "</ul>";
-  if (!done) h += '<p class="muted">Each index.csv is backed up before it changes.</p>';
-  return h;
-}
+// ------------------------------------------------------------ import & reconcile
+let rc = null; // {sess, i, dec, list}
 async function importPick(inp) {
   const f = inp.files[0]; inp.value = "";
   if (!f) return;
-  importData = await f.arrayBuffer();
   try {
-    const r = await importSend(false);
-    $("importText").innerHTML = "<p><b>" + esc(f.name) + "</b></p>" + importSummary(r, false);
-    $("importGo").style.display = r.taken || r.toScan ? "" : "none";
-    if (!r.taken && !r.toScan) $("importText").innerHTML += "<p>Nothing to take: yours are as good or better.</p>";
-    $("importBox").style.display = "";
+    const r = await fetch("/api/import", {method: "POST", headers: {"Content-Type": "application/zip"}, body: await f.arrayBuffer()});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    rc = {sess: j, name: f.name, dec: {}, i: 0, list: j.conflicts || []};
+    closeModal("settings");
+    rcSummary();
+    $("recon").classList.add("on");
   } catch (e) { toast(e.message); }
 }
-function importCancel() { importData = null; $("importBox").style.display = "none"; }
-async function importApply() {
-  $("importGo").disabled = true;
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+function rcSummary() {
+  const s = rc.sess;
+  const what = s.kind === "changes" ? "changes from <b>" + esc(s.from || "someone") + "</b>" + (s.base ? " (made from catalog " + esc(s.base) + ")" : "")
+    : s.published ? "the catalog published by <b>" + esc(s.from || "the curator") + "</b>, version " + esc(s.version) : "index files";
+  $("rcTitle").textContent = "Import " + rc.name;
+  let h = '<div class="rcsum"><p>Importing ' + what + ": " + plural(s.songs, "song", "songs") + " you have.</p><ul>";
+  if (s.fills) h += "<li>" + plural(s.fills, "blank", "blanks") + " in " + plural(s.fillSongs, "song", "songs") + " will be filled in.</li>";
+  if (s.same) h += "<li>" + plural(s.same, "song is", "songs are") + " the same as yours.</li>";
+  if (s.verifiedSet) h += "<li>" + plural(s.verifiedSet, "song", "songs") + " will be marked Verified by the curator.</li>";
+  if (s.toScan && s.toScan.length) h += "<li>" + plural(s.toScan.length, "of your folders isn't", "of your folders aren't") + " scanned yet: scanned first.</li>";
+  if (s.different) h += "<li>" + plural(s.different, "song has", "songs have") + " the same name but different music: left alone.</li>";
+  if (s.notHere) h += "<li>" + plural(s.notHere, "song isn't", "songs aren't") + " in your folders: skipped.</li>";
+  if (s.missing && s.missing.length) h += `<li title="${esc(s.missing.join("\n"))}">` + plural(s.missing.length, "folder", "folders") + " you don't have: skipped.</li>";
+  h += "</ul>";
+  const n = rc.list.length, v = rc.list.filter(c => c.verified).length;
+  if (n) h += '<p class="big">' + plural(n, "song would replace what you have.", "songs would replace what you have.") + "</p>" +
+    (v ? "<p class=muted>" + plural(v, "of them is", "of them are") + " Verified: those always come up for review, whatever you choose here.</p>" : "") +
+    "<p class=muted>Every index.csv is backed up before it changes.</p>";
+  else h += "<p>Nothing would replace what you have.</p>";
+  $("rcBody").innerHTML = h + "</div>";
+  $("rcFoot").innerHTML = n
+    ? '<button onclick="rcCancel()">Cancel</button><span class="sp"></span><button onclick="rcAll(\'mine\')">Keep All of Mine</button><button onclick="rcAll(\'theirs\')">Take All of Theirs</button><button class="primary" onclick="rcReview(0)">Review Each Conflict</button>'
+    : '<button onclick="rcCancel()">Cancel</button><span class="sp"></span><button class="primary" onclick="rcApply()"' + (s.fills || s.verifiedSet || (s.toScan || []).length ? "" : " disabled") + ">Import</button>";
+}
+function rcAll(mode) {
+  rc.list.forEach(c => { if (!c.verified) rc.dec[c.key] = {mode}; });
+  const left = rc.list.filter(c => c.verified);
+  if (!left.length) return rcApply();
+  rc.list = left; rcReview(0); // Verified songs are always looked at
+}
+function rcReview(i) {
+  rc.i = i;
+  const c = rc.list[i], d = rc.dec[c.key] || {mode: "mine"};
+  const s = {FOLDER: c.folder};
+  $("rcTitle").textContent = "Conflict " + (i + 1) + " of " + rc.list.length;
+  let h = `<div><b>${esc(c.title)}</b> <span class="muted">${esc(c.folder)} / ${esc(c.file)}</span>` +
+    (c.verified ? ' <span class="vbadge">✓ Verified</span>' : "") + (c.by ? ' <span class="muted">· suggested by ' + esc(c.by) + (c.date ? ", " + esc(c.date) : "") + "</span>" : "") + "</div>";
+  h += '<div class="rccard">' + (c.pic ? `<img src="${picURL(s, c.pic)}" alt="">` : "") + `<pre>${esc((c.text || "").split(" | ").join("\n"))}</pre>` +
+    `<div><button onclick="rcPlay(this)" data-f="${esc(c.folder)}" data-n="${esc(c.file)}" data-s="${esc(c.source)}">Play</button></div></div>`;
+  h += '<table class="rct"><thead><tr><th>Field</th><th>Yours</th><th>Theirs</th><th style="width:34%">Keep</th></tr></thead><tbody>';
+  c.fields.forEach((f, j) => {
+    const v = d.mode === "theirs" ? (f.name === "MATCH" ? "theirs" : f.theirs) : d.mode === "edit" && d.values && f.name in d.values ? d.values[f.name] : (f.name === "MATCH" ? "mine" : f.mine);
+    const keep = f.name === "MATCH"
+      ? `<select data-j="${j}"><option value="mine"${v !== "theirs" ? " selected" : ""}>Yours</option><option value="theirs"${v === "theirs" ? " selected" : ""}>Theirs</option></select>`
+      : `<input type="text" maxlength="64" data-j="${j}" value="${esc(v)}">`;
+    h += `<tr><td>${esc(f.label)}${f.stale ? '<br><span class="stale" title="You changed this after the catalog they started from">changed since their copy</span>' : ""}</td>` +
+      `<td class="pick" data-j="${j}" data-w="mine">${esc(f.mine) || '<span class="muted">(blank)</span>'}</td>` +
+      `<td class="pick" data-j="${j}" data-w="theirs">${esc(f.theirs) || '<span class="muted">(blank)</span>'}${f.base !== undefined && f.base !== "" ? '<br><span class="muted">was ' + esc(f.base) + "</span>" : ""}</td><td>${keep}</td></tr>`;
+  });
+  h += "</tbody></table>";
+  if (i + 1 < rc.list.length) h += '<label class="srow"><input type="checkbox" id="rcRest"> Do this for the remaining ' + plural(rc.list.length - i - 1, "conflict", "conflicts") + "</label>";
+  $("rcBody").innerHTML = h;
+  const mark = () => $("rcBody").querySelectorAll("tr").forEach(tr => {
+    const k = tr.querySelector("[data-j]:not(td)"); if (!k) return;
+    const f = c.fields[+k.dataset.j], val = k.value;
+    tr.querySelectorAll("td.pick").forEach(td => td.classList.toggle("on",
+      f.name === "MATCH" ? td.dataset.w === val : (td.dataset.w === "mine" ? val === f.mine : val === f.theirs)));
+  });
+  $("rcBody").querySelectorAll("td.pick").forEach(td => td.onclick = () => {
+    const f = c.fields[+td.dataset.j], el = $("rcBody").querySelector(`[data-j="${td.dataset.j}"]:not(td)`);
+    el.value = f.name === "MATCH" ? td.dataset.w : (td.dataset.w === "mine" ? f.mine : f.theirs); mark();
+  });
+  $("rcBody").querySelectorAll("input[data-j], select[data-j]").forEach(el => el.oninput = el.onchange = mark);
+  mark();
+  $("rcFoot").innerHTML = (i ? '<button onclick="rcStep(-1)">Back</button>' : "") + '<span class="sp"></span>' +
+    '<button onclick="rcDecide(\'mine\')">Keep Mine</button><button onclick="rcDecide(\'theirs\')">Take Theirs</button>' +
+    '<button class="primary" onclick="rcDecide(\'edit\')" title="Keep what the Keep column shows: any mix of yours, theirs and your own typing">Keep As Shown</button>';
+}
+function rcPlay(b) {
+  const a = $("audio");
+  a.src = "/api/play?folder=" + encodeURIComponent(b.dataset.f) + "&file=" + encodeURIComponent(b.dataset.n) + "&source=" + encodeURIComponent(b.dataset.s) + "&sid=" + sidModel;
+  a.play().catch(() => {}); b.textContent = "Playing…"; a.onended = () => b.textContent = "Play";
+}
+function rcStep(d) { rcReview(Math.max(0, Math.min(rc.list.length - 1, rc.i + d))); }
+function rcDecide(mode) {
+  const c = rc.list[rc.i];
+  if (mode === "edit") {
+    const values = {};
+    $("rcBody").querySelectorAll("[data-j]:not(td)").forEach(el => { values[c.fields[+el.dataset.j].name] = el.value; });
+    rc.dec[c.key] = {mode, values};
+  } else rc.dec[c.key] = {mode};
+  const rest = $("rcRest") && $("rcRest").checked;
+  if (rest) {
+    // the same choice for the rest; Verified songs are still shown
+    const m = mode === "edit" ? "theirs" : mode;
+    let next = -1;
+    for (let j = rc.i + 1; j < rc.list.length; j++) {
+      if (rc.list[j].verified) { if (next < 0) next = j; continue; }
+      rc.dec[rc.list[j].key] = {mode: m};
+    }
+    if (next >= 0) return rcReview(next);
+    return rcApply();
+  }
+  if (rc.i + 1 < rc.list.length) rcReview(rc.i + 1); else rcApply();
+}
+async function rcApply() {
+  $("rcFoot").innerHTML = '<span class="muted">Importing…</span>';
   try {
-    const r = await importSend(true);
-    $("importText").innerHTML = importSummary(r, true);
-    $("importGo").style.display = "none";
-    importData = null;
-    loadFolders(); loadSongs();
+    const r = await api("/api/import/apply", {id: rc.sess.id, decisions: rc.dec});
+    $("rcTitle").textContent = "Imported";
+    $("rcBody").innerHTML = "<ul class=rcsum>" + (r.filled ? "<li>" + plural(r.filled, "blank", "blanks") + " filled in.</li>" : "") +
+      (r.taken ? "<li>" + plural(r.taken, "song", "songs") + " took theirs.</li>" : "") +
+      (r.edited ? "<li>" + plural(r.edited, "song", "songs") + " kept as you set them.</li>" : "") +
+      (r.kept ? "<li>" + plural(r.kept, "song", "songs") + " kept yours.</li>" : "") +
+      (r.scanned ? "<li>" + plural(r.scanned, "folder", "folders") + " scanned first.</li>" : "") + "</ul>" +
+      (rc.sess.published ? "<p>This catalog is now your starting point: Export My Changes sends what you change from it.</p>" : "") +
+      "<p class=muted>Each change is listed in import-log.csv, in CGSC Indexer's settings folder.</p>";
+    $("rcFoot").innerHTML = '<span class="sp"></span><button class="primary" onclick="rcClose()">Done</button>';
+    rc = null; loadFolders(); loadSongs();
+  } catch (e) { toast(e.message); rcSummary(); }
+}
+function rcCancel() { if (rc) api("/api/import/cancel", {}).catch(() => {}); rcClose(); }
+function rcClose() { rc = null; $("audio").pause(); closeModal("recon"); }
+async function exportChanges(btn) {
+  btn.disabled = true;
+  try {
+    const r = await api("/api/exportchanges", {});
+    $("exportText").textContent = "✓ " + plural(r.fields, "change", "changes") + " in " + plural(r.songs, "song", "songs") + ": " + r.path;
+    $("exportShow").onclick = () => api("/api/openfolder", {select: r.path}).catch(e => toast(e.message));
+    $("exportNote").style.display = "";
   } catch (e) { toast(e.message); }
-  $("importGo").disabled = false;
+  btn.disabled = false;
+}
+let setBaseline = "";
+function showShare() {
+  const cur = $("setCurator").checked;
+  $("exportBtn").textContent = cur ? "Publish Catalog…" : "Export Index Files…";
+  $("exportDesc").textContent = cur
+    ? "Packs every index.csv, Verified marks and all, with today's catalog version, for everyone to import as their starting point."
+    : "Packs every folder's index.csv, and folders.csv, into a zip beside the archive, folders and all.";
+  $("changesRow").style.display = cur ? "none" : "";
+  $("changesDesc").textContent = setBaseline
+    ? "Sends only what you changed from catalog " + setBaseline + ", field by field, for the curator to review."
+    : "Import the curator's published catalog first: your changes are what you change from it.";
 }
 async function exportIndexes(btn) {
   btn.disabled = true;
   try {
     const r = await api("/api/export", {});
-    $("exportText").textContent = "✓ " + r.files + " files in " + r.path;
+    $("exportText").textContent = (r.published ? "✓ Published: " : "✓ ") + r.files + " files in " + r.path;
     $("exportShow").onclick = () => api("/api/openfolder", {select: r.path}).catch(e => toast(e.message));
     $("exportNote").style.display = "";
   } catch (e) { toast(e.message); }
@@ -1023,6 +1158,9 @@ async function openSettings() {
     $("closeSection").style.display = st.hasTray ? "" : "none";
     $("closeTray").checked = st.onClose !== "quit"; $("closeQuit").checked = st.onClose === "quit";
     $("mbTestNote").textContent = "";
+    $("setName").value = st.name || ""; $("setCurator").checked = !!st.curator; setBaseline = st.baseline || "";
+    $("exportNote").style.display = "none";
+    showShare();
     showOwn();
     $("settings").classList.add("on");
   } catch (e) { toast(e.message); }
@@ -1045,7 +1183,9 @@ async function saveSettings() {
   try {
     const st = await api("/api/settings", {
       mbServer: own ? $("mbServer").value.trim() : "", mbKey: own ? $("mbKey").value.trim() : "",
-      minScore: +$("minScore").value || 90, sid: $("defSid").value, onClose: $("closeQuit").checked ? "quit" : "tray"});
+      minScore: +$("minScore").value || 90, sid: $("defSid").value, onClose: $("closeQuit").checked ? "quit" : "tray",
+      name: $("setName").value.trim(), curator: $("setCurator").checked});
+    isCurator = !!st.curator;
     sidModel = st.sid; try { localStorage.setItem("sid", sidModel); } catch (e) {}
     $("sidchip").textContent = "SID " + sidModel;
     closeModal("settings"); toast("Settings saved.");

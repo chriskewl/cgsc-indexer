@@ -21,7 +21,7 @@ var Columns = []string{
 	"FILE", "SOURCE", "PARTS", "PART_FILES", "FL", "VIDEO", "LYRICS",
 	"TK", "TI", "AR", "AL", "YR", "RD", "SD", "GN", "BP", "CO", "LY", "AN", "SY",
 	"LN", "ME", "LENGTH", "MX", "PI", "CROP", "PIC", "PIC_ALT", "PU", "WR",
-	"MUS_MD5", "TEXT", "Q_TITLE", "Q_ARTIST", "MATCH", "MATCH_DATE", "MB_ID", "MB_TYPE", "MB_SCORE",
+	"MUS_MD5", "TEXT", "Q_TITLE", "Q_ARTIST", "MATCH", "MATCH_DATE", "VERIFIED", "MB_ID", "MB_TYPE", "MB_SCORE",
 	"SIG", "STATUS", "IDX",
 }
 

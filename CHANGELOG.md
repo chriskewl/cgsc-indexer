@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Sharing with a curator. Settings, Files: **Your Name**, and **I Keep the Catalog (Curator)**.
+  - The curator's **Publish Catalog** adds a catalog version (catalog.json); importing it makes it your starting
+    point (baseline).
+  - **Verified** (new column `VERIFIED`): the curator marks settled songs in the review screen; shown with a ✓ in
+    the list, and a Verified filter.
+  - **Export My Changes**: only the fields you changed from the published catalog, each with its old and new
+    value, your name and the catalog version (changes.csv in a zip).
+  - **Import** works out what each song would get before changing anything: blanks fill in by themselves; a value
+    that would be replaced is a conflict, shown side by side with the title card, picture and player. Keep All of
+    Mine, Take All of Theirs, or Review Each Conflict: Keep Mine, Take Theirs, or Keep As Shown (any mix, or your
+    own typing), and "Do this for the remaining conflicts". Verified songs always come up for review. With a
+    changes file only what the contributor changed counts (a BPM someone timed touches nothing else), and a value
+    you changed after their copy is marked "changed since their copy". Every change goes in import-log.csv (who
+    suggested it, old and new). Replaces the old Import, which took or dropped songs by rank without asking.
 - **BP** (BPM) is filled from each song's own Sidplayer tempo: how fast the SID plays, in quarter notes a minute
   (a whole note lasts TEM player calls; JIF sets the call rate), folded into 50-240. It's the tempo of what you
   hear, which can differ from the original record. A .SAX's own BP, or one typed, is kept. Rows refresh on the

@@ -40,6 +40,9 @@ type Settings struct {
 	MinScore int    `json:"minScore"` // automatic-match cutoff (0 = 90)
 	SID      string `json:"sid"`      // default SID chip for playback: 8580 or 6581
 	OnClose  string `json:"onClose"`  // closing the window: "tray" (default, keep running there) or "quit"
+	Name     string `json:"name"`     // your name, on the changes you send and the catalogs you publish
+	Curator  bool   `json:"curator"`  // you keep the catalog: you publish it and mark songs Verified
+	Baseline string `json:"baseline"` // the version of the published catalog you last imported
 }
 
 func (a *App) applySettings() {
@@ -547,6 +550,8 @@ func (a *App) routes() *http.ServeMux {
 				b.OnClose = "tray"
 			}
 			a.settings.OnClose = b.OnClose
+			a.settings.Name = cleanTag(strings.TrimSpace(b.Name))
+			a.settings.Curator = b.Curator
 			a.saveSettings()
 			a.applySettings()
 			a.mu.Unlock()
@@ -564,7 +569,8 @@ func (a *App) routes() *http.ServeMux {
 			out.OnClose = "tray"
 		}
 		writeJSON(w, map[string]any{"archive": out.Archive, "mbServer": out.MBServer, "mbKey": out.MBKey,
-			"minScore": out.MinScore, "sid": out.SID, "onClose": out.OnClose, "hasTray": hasTray()})
+			"minScore": out.MinScore, "sid": out.SID, "onClose": out.OnClose, "hasTray": hasTray(),
+			"name": out.Name, "curator": out.Curator, "baseline": out.Baseline})
 	})
 	mux.HandleFunc("/api/openfolder", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ Select string }
@@ -592,7 +598,39 @@ func (a *App) routes() *http.ServeMux {
 			httpErr(w, err, 400)
 			return
 		}
-		apply := r.URL.Query().Get("apply") == "1"
+		a.mu.Lock()
+		me := a.settings.Name
+		a.mu.Unlock()
+		a.dataMu.Lock()
+		sess, err := analyzeImport(root, data, me)
+		a.dataMu.Unlock()
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		sessMu.Lock()
+		sessions = map[string]*ImportSession{sess.ID: sess} // one at a time
+		sessMu.Unlock()
+		writeJSON(w, sess)
+	})
+	mux.HandleFunc("/api/import/apply", func(w http.ResponseWriter, r *http.Request) {
+		var b struct {
+			ID        string
+			Decisions map[string]Decision
+		}
+		if err := readBody(r, &b); err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		sessMu.Lock()
+		sess := sessions[b.ID]
+		delete(sessions, b.ID)
+		sessMu.Unlock()
+		if sess == nil {
+			httpErr(w, fmt.Errorf("that import was already finished or cancelled: pick the file again"), 400)
+			return
+		}
+		root := a.root()
 		var lengths *SongLengths
 		scan := func(rel string) error {
 			if lengths == nil {
@@ -603,9 +641,12 @@ func (a *App) routes() *http.ServeMux {
 			_, err := scanFolder(root, rel, lengths, false)
 			return err
 		}
+		a.mu.Lock()
+		me := a.settings.Name
+		a.mu.Unlock()
 		a.dataMu.Lock()
-		rep, err := importIndexes(root, data, apply, scan)
-		if apply && err == nil {
+		rep, err := sess.apply(root, b.Decisions, scan, filepath.Join(a.cfgDir, "import-log.csv"), me)
+		if err == nil {
 			writeFolders(root)
 		}
 		a.dataMu.Unlock()
@@ -613,11 +654,44 @@ func (a *App) routes() *http.ServeMux {
 			httpErr(w, err, 400)
 			return
 		}
-		if apply {
-			a.logf("Imported: %d songs' matches taken (%d by hand), %d kept as yours, %d with different music left alone, %d folders you don't have.",
-				rep.Taken, rep.TakenByHand, rep.Kept, rep.Different, len(rep.Missing))
+		from := firstNonEmpty(sess.From, "the file")
+		a.logf("Imported from %s: %d blanks filled, %d conflicts taken, %d edited, %d kept as yours.", from, rep.Filled, rep.Taken, rep.Edited, rep.Kept)
+		if sess.Published && sess.Version != "" {
+			// the curator's catalog: what Export My Changes compares with from now on
+			os.WriteFile(filepath.Join(a.cfgDir, "baseline.zip"), sess.raw, 0644)
+			a.mu.Lock()
+			a.settings.Baseline = sess.Version
+			a.saveSettings()
+			a.mu.Unlock()
+			a.logf("Catalog %s is now your starting point for Export My Changes.", sess.Version)
 		}
 		writeJSON(w, rep)
+	})
+	mux.HandleFunc("/api/import/cancel", func(w http.ResponseWriter, r *http.Request) {
+		sessMu.Lock()
+		sessions = map[string]*ImportSession{}
+		sessMu.Unlock()
+		writeJSON(w, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("/api/exportchanges", func(w http.ResponseWriter, r *http.Request) {
+		root := a.root()
+		if root == "" {
+			httpErr(w, fmt.Errorf("choose the archive folder first"), 400)
+			return
+		}
+		a.mu.Lock()
+		me, ver := a.settings.Name, a.settings.Baseline
+		a.mu.Unlock()
+		base, _ := os.ReadFile(filepath.Join(a.cfgDir, "baseline.zip"))
+		a.dataMu.Lock()
+		dest, songs, fields, err := exportChanges(root, base, ver, me)
+		a.dataMu.Unlock()
+		if err != nil {
+			httpErr(w, err, 400)
+			return
+		}
+		a.logf("Exported your changes: %d fields in %d songs, to %s.", fields, songs, dest)
+		writeJSON(w, map[string]any{"path": dest, "songs": songs, "fields": fields})
 	})
 	mux.HandleFunc("/api/export", func(w http.ResponseWriter, r *http.Request) {
 		root := a.root()
@@ -625,15 +699,26 @@ func (a *App) routes() *http.ServeMux {
 			httpErr(w, fmt.Errorf("choose the archive folder first"), 400)
 			return
 		}
+		a.mu.Lock()
+		var cat *catalogInfo
+		if a.settings.Curator {
+			cat = &catalogInfo{Catalog: filepath.Base(filepath.Clean(root)), Version: time.Now().Format("2006-01-02 15:04"),
+				Curator: a.settings.Name, Published: true}
+		}
+		a.mu.Unlock()
 		a.dataMu.Lock()
-		dest, n, err := exportIndexes(root)
+		dest, n, err := exportIndexes(root, cat)
 		a.dataMu.Unlock()
 		if err != nil {
 			httpErr(w, err, 400)
 			return
 		}
-		a.logf("Exported %d index files to %s.", n, dest)
-		writeJSON(w, map[string]any{"path": dest, "files": n})
+		if cat != nil {
+			a.logf("Published catalog %s: %d index files in %s.", cat.Version, n, dest)
+		} else {
+			a.logf("Exported %d index files to %s.", n, dest)
+		}
+		writeJSON(w, map[string]any{"path": dest, "files": n, "published": cat != nil})
 	})
 	mux.HandleFunc("/api/mbtest", func(w http.ResponseWriter, r *http.Request) {
 		var b struct{ Server, Key string }
@@ -865,6 +950,7 @@ func (a *App) routes() *http.ServeMux {
 		var b struct {
 			Folder, File, Source, Match string
 			Tags                        map[string]string
+			Verified                    *bool
 		}
 		if err := readBody(r, &b); err != nil {
 			httpErr(w, err, 400)
@@ -875,6 +961,9 @@ func (a *App) routes() *http.ServeMux {
 			httpErr(w, err, 400)
 			return
 		}
+		a.mu.Lock()
+		curator := a.settings.Curator
+		a.mu.Unlock()
 		if v, ok := b.Tags["SD"]; ok {
 			if _, good := normalizeSD(v); !good {
 				httpErr(w, fmt.Errorf("SID Date %q isn't a date: type it like 03/1987, March 1987 or 1987", v), 400)
@@ -894,6 +983,9 @@ func (a *App) routes() *http.ServeMux {
 				}
 			}
 			r["SD"], _ = normalizeSD(r["SD"]) // checked before: always readable here
+			if b.Verified != nil && curator {
+				r["VERIFIED"] = map[bool]string{true: "Y", false: ""}[*b.Verified]
+			}
 			switch b.Match {
 			case MatchManual, MatchOriginal, MatchNone, MatchReview:
 				r["MATCH"], r["MATCH_DATE"] = b.Match, matchDate()

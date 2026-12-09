@@ -54,6 +54,7 @@ underscore still pairs when only one song fits; one picture is shared by a song'
 | `Q_ARTIST` | The artist it searched with (blank if the text names none) |
 | `MATCH` | How the tags were set (below). Always filled in: players treat a blank as trusted |
 | `MATCH_DATE` | When `MATCH` was last set, by a lookup or by hand, in the indexing computer's local time: `2026-12-08 10:07`. Blank if not looked up yet (or set before cgsc-indexer recorded dates) |
+| `VERIFIED` | `Y` when the catalog's curator has settled this song. Set only in the curator's CGSC Indexer; imports always ask before changing a Verified song |
 | `MB_ID` | The MusicBrainz ID used: a recording's, or a work's (see `MB_TYPE`) |
 | `MB_TYPE` | `recording` (a song matched to its original studio recording), `work` (a piece from before records, such as classical or traditional, matched to the composition: `AR` and `CO` are its composer, `YR` the year it was written, `AL` its catalog name or the larger work it's part of), or blank (not looked up, or from an older cgsc-indexer: a recording) |
 | `MB_SCORE` | MusicBrainz's score for that recording or work (0-100) |

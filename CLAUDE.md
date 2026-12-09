@@ -21,7 +21,10 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   for the tray and the window's favicon. `tools/winres` writes `rsrc_windows_amd64.syso` (that icon, and the
   file details: CGSC Indexer, Version, Chris Kewl) from icon.ico and `Version`; the release workflow reruns it.
 - `cli.go`: `cgsc-indexer match -archive DIR -server URL -keyfile FILE [-scan] [-redo] [-auto] [-since DATE]`
-  for batch runs without the window. `export.go` / `import.go`: Export / Import Index Files (Settings, Files).
+  for batch runs without the window. `export.go`: Export Index Files / Publish Catalog (curator: catalog.json with a
+  version). `import.go`: analyze (fills vs conflicts, never writes) -> Reconcile screen -> apply; changes.csv
+  (Export My Changes, field/old/new against the baseline.zip in the settings folder) merges three-way; Verified
+  songs always conflict; import-log.csv records every applied change. Peter (Weighill) is the curator.
 - `engine.go`, `sidchip.go`, `mixer.go` are a Go port of sidamp-android's `SidplayerEngine.kt`,
   `MusDisassembler.kt`, `SidChip.kt` and the playback parts of `MultiSidMixer.kt`. Keep them in step with the
   Android code; when the two disagree with a real C64, the C64 is right.

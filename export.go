@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"archive/zip"
 	"fmt"
 	"io"
@@ -14,7 +15,7 @@ import (
 // the archive (CGSC -> CGSC_index_2026-12-08.zip), under the archive's own
 // folder name with the folders as they are, so whoever gets it unzips it
 // where their CGSC folder is and the files land in place (like CGSC_pics).
-func exportIndexes(root string) (string, int, error) {
+func exportIndexes(root string, cat *catalogInfo) (string, int, error) {
 	root = filepath.Clean(root)
 	base := filepath.Base(root)
 	name := fmt.Sprintf("%s_index_%s", base, time.Now().Format("2006-01-02"))
@@ -47,6 +48,12 @@ func exportIndexes(root string) (string, int, error) {
 		return "", 0, err
 	}
 	zw := zip.NewWriter(f)
+	if cat != nil { // a curator publishing: the catalog says what it is
+		if w, err := zw.Create(base + "/catalog.json"); err == nil {
+			j, _ := json.MarshalIndent(cat, "", "  ")
+			w.Write(j)
+		}
+	}
 	for _, p := range files {
 		rel, _ := filepath.Rel(root, p)
 		st, err := os.Stat(p)
