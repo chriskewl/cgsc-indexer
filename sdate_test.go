@@ -114,3 +114,13 @@ func TestClassicalCards(t *testing.T) {
 	}
 }
 
+
+// Two-digit years are 19xx, or 20xx when 19xx would be before 1985 (Allan
+// Weseman's cards say "10/10/11": October 2011).
+func TestTwoDigitYears(t *testing.T) {
+	for in, want := range map[string]string{"JAN. '85": "1985-01", "1/99": "1999-01", "1/05": "2005-01", "10/10/11": "2011-10", "MARCH 2005": "2005-03"} {
+		if got := sidDate([]string{"A SONG", in}, 0); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
