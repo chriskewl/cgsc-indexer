@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Finding the original: when the first 25 results hold no original studio recording, or the best one may not be
+  the first, a second search asks for official album/single/EP recordings (and ones released earlier); music
+  videos, early versions, alternates, outtakes and "2009 mix"es count as other versions; the artist alone ranks
+  above "X feat. Artist"; a recording's date comes from its releases when MusicBrainz leaves its first release
+  date out; "Dolby Atmos mix", "5.1 mix", remakes and "Songs of Surrender" versions count as other versions; and a
+  live, demo or remix version is never matched automatically.
+- Redo Automatic Matches replaces a match only with a surer one: a recording first released earlier, or the
+  composition. A server whose index is incomplete, or a remaster ranked higher, can't undo a good match.
+- Command line: `-scan` with no folders named rescans only folders that already have an index.csv (`-all` for
+  every folder).
+
 ## 1.0R1 (2026-12-08) - release candidate
 
 First release.
@@ -50,12 +63,6 @@ First release.
   yours made by hand are never replaced, a song whose music differs is left alone, and only tags and the match are
   taken (your files, pictures and lengths stay as your scan read them; their crop too when the picture is the
   same). Folders you have but haven't scanned are scanned first. Each index.csv is backed up before it changes.
-- Finding the original: when the first 25 results hold no original studio recording, or the best one may not be
-  the first, a second search asks for official album/single/EP recordings (and ones released earlier); music
-  videos, early versions, alternates, outtakes and "2009 mix"es count as other versions; the artist alone ranks
-  above "X feat. Artist"; a recording's date comes from its releases when MusicBrainz leaves its first release
-  date out; "Dolby Atmos mix", "5.1 mix", remakes and "Songs of Surrender" versions count as other versions; and a
-  live, demo or remix version is never matched automatically.
 - Decoration around a title on the title card (":* SEALED WITH A KISS *:") is left out of the title and searches.
 - The .exe carries the floppy icon and its file details (CGSC Indexer, version 1.0R1, Chris Kewl), shown in
   Explorer and under Properties > Details.
@@ -72,8 +79,7 @@ First release.
   its catalog name or the larger work it's part of, genre = the composer's (else Classical). New column
   `MB_TYPE` (`recording` or `work`). The review screen offers compositions first.
 - "Redo Automatic Matches" (under Match): looks up automatically matched songs again with the newest matching.
-  A song changes only if the new match is surer to be the original (a recording first released earlier, or the
-  composition); songs matched by hand and originals never change.
+  A song changes only if the new lookup is automatic too; songs matched by hand and originals never change.
 - Song list: click any column heading to sort by it (again to reverse, a third time for the folder's order);
   the choice is remembered. New Match Date column (`MATCH_DATE` in index.csv): when the match was last set, by a
   lookup or by hand.
