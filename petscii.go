@@ -1,6 +1,7 @@
 package main
 
 import (
+	"unicode"
 	"regexp"
 	"strings"
 )
@@ -213,4 +214,23 @@ func titleCase(s string) string {
 		}
 	}
 	return string(out)
+}
+
+// undecorate drops the symbols some title cards put around a title
+// (":* SEALED WITH A KISS *:", "-=- TITLE -=-"), keeping a closing ?, !, )
+// or ] and an opening ( or [.
+func undecorate(s string) string {
+	keepEnd := func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("?!)]'.", r)
+	}
+	keepStart := func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("(['", r)
+	}
+	s = strings.TrimLeftFunc(s, func(r rune) bool { return !keepStart(r) })
+	s = strings.TrimRightFunc(s, func(r rune) bool { return !keepEnd(r) })
+	// a lone dot left over (":. TITLE .:") but not an initial ("JR.")
+	if strings.HasSuffix(s, " .") {
+		s = strings.TrimSpace(strings.TrimSuffix(s, "."))
+	}
+	return strings.TrimSpace(s)
 }

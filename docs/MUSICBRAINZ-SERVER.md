@@ -21,9 +21,11 @@ The requests it makes, all of which must work:
 
 | Request | Used for |
 |---|---|
-| `/ws/2/recording?query=recording:"<title>" AND artist:"<artist>"&limit=15&fmt=json` | searching (needs the search indexes) |
+| `/ws/2/recording?query=recording:"<title>" AND artist:"<artist>"&limit=25&fmt=json` | searching (needs the recording search index); `limit=15` and no artist when the song names none |
+| `/ws/2/work?query=work:"<title>" AND artist:"<artist>"&limit=25&fmt=json` | classical and traditional pieces (needs the work search index; skipped while it's out) |
 | `/ws/2/recording/<mbid>?inc=artist-credits+releases+release-groups+genres+work-rels+work-level-rels+artist-rels&fmt=json` | a recording's album, year, genre, and its work's composer and lyricist |
 | `/ws/2/work/<mbid>?inc=artist-rels&fmt=json` | composer and lyricist, when the line above didn't include them |
+| `/ws/2/work/<mbid>?inc=artist-rels+work-rels&fmt=json` | a piece's composer, when it was written, and the larger work it belongs to |
 | `/ws/2/artist/<mbid>?inc=genres&fmt=json` | the artist's genre, when the recording has none |
 
 Answers must be exactly what MusicBrainz.org's own web service returns for the same request. No pacing is needed:

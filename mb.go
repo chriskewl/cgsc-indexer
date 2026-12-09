@@ -652,11 +652,12 @@ func (m *MB) Search(title, artist string) ([]mbRecording, error) {
 
 // search is Search; fresh asks MusicBrainz again instead of using the cache.
 func (m *MB) search(title, artist string, fresh bool) ([]mbRecording, error) {
+	title, artist = undecorate(title), undecorate(artist)
 	q := "recording:" + luceneQuote(title)
 	if artist != "" {
 		q += " AND artist:" + luceneQuote(artist)
 	}
-	body, err := m.fetchCached("/recording", url.Values{"query": {q}, "limit": {m.searchLimit()}}, fresh)
+	body, err := m.fetchCached("/recording", url.Values{"query": {q}, "limit": {searchLimit(artist)}}, fresh)
 	if err != nil {
 		return nil, err
 	}
@@ -669,14 +670,15 @@ func (m *MB) search(title, artist string, fresh bool) ([]mbRecording, error) {
 	return res.Recordings, nil
 }
 
-// searchLimit is how many recordings a search asks for: the original version
-// can sit far down a list of compilations, so ask for plenty (100 from your own
-// server, where it costs nothing; 50 from MusicBrainz.org, still one request).
-func (m *MB) searchLimit() string {
-	if own, _ := m.ownServer(); own != "" {
-		return "100"
+// searchLimit is how many recordings a search asks for: 25 when the artist
+// is known (the original is rarely further down among that artist's own
+// recordings), 15 for a title alone. More made broad searches ("Stardust")
+// return 100 full recordings each, the slowest answers by far.
+func searchLimit(artist string) string {
+	if artist != "" {
+		return "25"
 	}
-	return "50"
+	return "15"
 }
 
 // studioRelease tells whether a release is an official album, single or EP of
@@ -1210,6 +1212,7 @@ func (e *workSearchError) Error() string { return e.err.Error() }
 const recordsBegan = 1870
 
 func (m *MB) searchWorks(title, artist string, fresh bool) ([]mbWork, error) {
+	title, artist = undecorate(title), undecorate(artist)
 	q := "work:" + luceneQuote(title) + " AND artist:" + luceneQuote(artist)
 	body, err := m.fetchCached("/work", url.Values{"query": {q}, "limit": {"25"}}, fresh)
 	if err != nil {

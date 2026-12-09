@@ -50,6 +50,7 @@ First release.
   yours made by hand are never replaced, a song whose music differs is left alone, and only tags and the match are
   taken (your files, pictures and lengths stay as your scan read them; their crop too when the picture is the
   same). Folders you have but haven't scanned are scanned first. Each index.csv is backed up before it changes.
+- Decoration around a title on the title card (":* SEALED WITH A KISS *:") is left out of the title and searches.
 - The .exe carries the floppy icon and its file details (CGSC Indexer, version 1.0R1, Chris Kewl), shown in
   Explorer and under Properties > Details.
 - Command line, for batch runs: `cgsc-indexer match -archive DIR -server URL -keyfile FILE [-scan] [-redo] [-auto]
@@ -57,7 +58,7 @@ First release.
 - An error never marks a song No Match: it stays as it was (pending stays pending), for the next Match to redo.
 - Smarter matching: the original studio recording wins over compilations, live, demo, remix, karaoke and
   re-recorded versions, even when they score 100 (ranked by: title and artist agree, then original-ness, then the
-  earliest first release, then score; 100 results from your own server, 50 from MusicBrainz.org). The album is the
+  earliest first release, then score; 25 results when the artist is known, 15 for a title alone). The album is the
   first album, single or EP of its own, not a compilation. The review screen notes "live or other version" and
   "compilations only".
 - Classical and traditional pieces (a composer born before 1870, or "[traditional]") are matched to the

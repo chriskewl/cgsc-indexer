@@ -236,7 +236,7 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	if g.title == "" {
 		g.title = ft
 	}
-	g.title = titleCase(g.title)
+	g.title = titleCase(undecorate(g.title))
 	for i, l := range lines {
 		if !reOrigSong.MatchString(l) {
 			continue

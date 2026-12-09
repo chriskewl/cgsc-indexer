@@ -155,3 +155,15 @@ func TestGuessArtistFixes(t *testing.T) {
 		}
 	}
 }
+
+func TestUndecorate(t *testing.T) {
+	for in, want := range map[string]string{
+		":* Sealed with a Kiss *:": "Sealed with a Kiss", "-=- Title -=-": "Title", "Could I Have This Dance?": "Could I Have This Dance?",
+		"Can You Read My Mind .": "Can You Read My Mind", "Casey JR.": "Casey JR.", "(I Just) Died in Your Arms": "(I Just) Died in Your Arms",
+		"'Round Midnight": "'Round Midnight", "**Stardust**": "Stardust",
+	} {
+		if got := undecorate(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
