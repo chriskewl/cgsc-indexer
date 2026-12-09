@@ -876,7 +876,7 @@ func hasType(r mbRelease, t string) bool {
 
 // reNotOriginal finds the words MusicBrainz uses (in a recording's title or
 // disambiguation) for versions that aren't the original studio recording.
-var reNotOriginal = regexp.MustCompile(`(?i)\b(live|demo|remix|\d{4} (re)?mix|early version|alternate|outtake|karaoke|instrumental|acoustic|re-?record(ed|ing)?|rehearsal|session|take \d+|unplugged|cover|tribute|medley|a cappella|in the style of|originally performed)\b`)
+var reNotOriginal = regexp.MustCompile(`(?i)\b(live|demo|remix|\d{4} (re)?mix|(\d\.\d|atmos|surround|quadraphonic|binaural) (re)?mix|songs of surrender|re-?make|new version|\d{4} version|taylor's version|early version|alternate|outtake|karaoke|instrumental|acoustic|re-?record(ed|ing)?|rehearsal|session|take \d+|unplugged|cover|tribute|medley|a cappella|in the style of|originally performed)\b`)
 
 // originality rates how likely a recording is the original studio version:
 // 2 = it came out on an album, single or EP of its own and isn't marked
@@ -929,6 +929,22 @@ func stripParts(t string) string {
 	return b.String()
 }
 
+// firstDate is when a recording first came out: MusicBrainz's own
+// first-release-date, else (search answers sometimes leave it out) the
+// earliest of its releases' dates.
+func firstDate(r mbRecording) string {
+	if r.FirstReleaseDate != "" {
+		return r.FirstReleaseDate
+	}
+	d := ""
+	for _, rel := range r.Releases {
+		if rel.Date != "" && (d == "" || rel.Date < d) {
+			d = rel.Date
+		}
+	}
+	return d
+}
+
 // rankCandidates puts the likely original recording first. Recordings whose
 // title and artist agree with the song come first; among those, the original
 // studio version (originality), then the earliest first release, then
@@ -960,7 +976,7 @@ func rankCandidates(recs []mbRecording, title, artist string) []mbRecording {
 		if l[i].org != l[j].org {
 			return l[i].org > l[j].org
 		}
-		di, dj := l[i].r.FirstReleaseDate, l[j].r.FirstReleaseDate
+		di, dj := firstDate(l[i].r), firstDate(l[j].r)
 		if di != dj {
 			if di == "" {
 				return false
@@ -1158,7 +1174,8 @@ func (m *MB) MatchRow(r Row, fresh bool) error {
 	if originality(top) == 2 {
 		need -= 20
 	}
-	if artist != "" && top.Score >= need && titleMatches(title, top.Title) && artistMatches(artist, creditName(top.ArtistCredit)) {
+	// a live, demo or remix version is never taken by itself: a person decides
+	if artist != "" && originality(top) >= 1 && top.Score >= need && titleMatches(title, top.Title) && artistMatches(artist, creditName(top.ArtistCredit)) {
 		d, err := m.Details(top.ID, &top)
 		if err != nil {
 			return err

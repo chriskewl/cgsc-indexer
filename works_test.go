@@ -167,3 +167,20 @@ func TestUndecorate(t *testing.T) {
 		}
 	}
 }
+
+func TestOriginalOverRemakes(t *testing.T) {
+	recs := []mbRecording{
+		{ID: "atmos", Score: 97, Title: "With or Without You", Disambiguation: "Songs of Surrender version, Dolby Atmos mix", FirstReleaseDate: "2023-01-27",
+			ArtistCredit: []mbArtistCredit{{Name: "U2"}}, Releases: []mbRelease{{Status: "Official", Date: "2023", ReleaseGroup: rg("Album")}}},
+		{ID: "orig", Score: 96, Title: "With or Without You",
+			ArtistCredit: []mbArtistCredit{{Name: "U2"}}, Releases: []mbRelease{{Status: "Official", Title: "The Joshua Tree", Date: "1987-03-09", ReleaseGroup: rg("Album")}}},
+		{ID: "51", Score: 87, Title: "Colour My World (5.1 mix)", FirstReleaseDate: "1960",
+			ArtistCredit: []mbArtistCredit{{Name: "U2"}}, Releases: []mbRelease{{Status: "Official", Date: "1960", ReleaseGroup: rg("Album")}}},
+	}
+	if got := rankCandidates(recs, "With or Without You", "U2"); got[0].ID != "orig" {
+		t.Fatalf("first is %s", got[0].ID)
+	}
+	if originality(recs[2]) != 0 {
+		t.Fatal("a 5.1 mix is another version")
+	}
+}

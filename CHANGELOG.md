@@ -53,7 +53,9 @@ First release.
 - Finding the original: when the first 25 results hold no original studio recording, or the best one may not be
   the first, a second search asks for official album/single/EP recordings (and ones released earlier); music
   videos, early versions, alternates, outtakes and "2009 mix"es count as other versions; the artist alone ranks
-  above "X feat. Artist".
+  above "X feat. Artist"; a recording's date comes from its releases when MusicBrainz leaves its first release
+  date out; "Dolby Atmos mix", "5.1 mix", remakes and "Songs of Surrender" versions count as other versions; and a
+  live, demo or remix version is never matched automatically.
 - Decoration around a title on the title card (":* SEALED WITH A KISS *:") is left out of the title and searches.
 - The .exe carries the floppy icon and its file details (CGSC Indexer, version 1.0R1, Chris Kewl), shown in
   Explorer and under Properties > Details.
