@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,8 +24,12 @@ func breakerSetup(t *testing.T, home http.HandlerFunc) (*MB, *int32) {
 	mbBase = o.URL
 	homeRetryDelays = []time.Duration{2 * time.Millisecond, 2 * time.Millisecond, 2 * time.Millisecond}
 	probeEvery = 50 * time.Millisecond
-	t.Cleanup(func() { mbBase, homeRetryDelays, probeEvery = old, oldD, oldP })
 	m := newMB(filepath.Join(t.TempDir(), "c.json"))
+	t.Cleanup(func() {
+		m.SetServer("", "")        // ends any check of the server...
+		time.Sleep(3 * probeEvery) // ...once it wakes
+		mbBase, homeRetryDelays, probeEvery = old, oldD, oldP
+	})
 	m.gap = 1
 	m.client.Timeout = 200 * time.Millisecond
 	m.SetServer(h.URL, "k")
@@ -94,5 +99,20 @@ func TestHomeAnswersNotSaved(t *testing.T) {
 	m.get("/artist/x", nil)
 	if len(m.cache) != 0 {
 		t.Fatal("home answers shouldn't be saved")
+	}
+}
+
+func TestErrorsNameTheServer(t *testing.T) {
+	var notes []string
+	m, _ := breakerSetup(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(502) })
+	m.Notify = func(s string) { notes = append(notes, s) }
+	m.get("/artist/x", nil)
+	if len(notes) == 0 || !strings.HasPrefix(notes[0], "Your MusicBrainz server (127.0.0.1:") {
+		t.Fatalf("%q", notes)
+	}
+	_, err := m.fetch(mbBase+"/nothing", "")
+	_ = err
+	if e := nameServer(mbBase+"/x", &unavailableError{msg: "busy (503)"}); e.Error() != "MusicBrainz.org: busy (503)" {
+		t.Fatal(e)
 	}
 }

@@ -32,6 +32,8 @@ First release.
   check every 30 seconds finds your server answering (replaces the fixed 5-minute switch). A refused access key
   stops Match with a message instead of falling back. Your server's answers aren't saved (they're fast, and the
   whole CGSC's would fill gigabytes). Every request is logged in requests.log: server, status, time.
+- Every MusicBrainz error names the server it came from: "Your MusicBrainz server (mb.example.com): didn't answer
+  within 30 seconds" or "MusicBrainz.org: busy (503)", in the Log, the review screen and Test Connection.
 - An error never marks a song No Match: it stays as it was (pending stays pending), for the next Match to redo.
 - Smarter matching: the original studio recording wins over compilations, live, demo, remix, karaoke and
   re-recorded versions, even when they score 100 (ranked by: title and artist agree, then original-ness, then the

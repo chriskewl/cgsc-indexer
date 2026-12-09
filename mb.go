@@ -197,9 +197,9 @@ func (m *MB) homeFailed(err error) {
 	n := m.homeFails
 	m.cfgMu.Unlock()
 	if n >= 3 {
-		m.failOver("it failed 3 times in a row ("+err.Error()+")", false)
+		m.failOver("it failed 3 times in a row (last: "+err.Error()+")", false)
 	} else {
-		m.note(fmt.Sprintf("Your MusicBrainz server: %v. Asking MusicBrainz.org for this one.", err))
+		m.note(fmt.Sprintf("%v. Asking MusicBrainz.org for this one.", err))
 	}
 }
 
@@ -216,10 +216,11 @@ func (m *MB) failOver(why string, index bool) {
 	m.homeGen++
 	gen, server, key := m.homeGen, wsBase(m.Server), m.Key
 	m.cfgMu.Unlock()
-	m.note("Your MusicBrainz server isn't usable: " + why + ". Using MusicBrainz.org (one lookup every 1.5 s) and checking your server every 30 seconds.")
+	name, every := upperFirst(serverName(server)), probeEvery
+	m.note(name + " isn't usable: " + why + ". Using MusicBrainz.org (one lookup every 1.5 s) and checking your server every 30 seconds.")
 	go func() {
 		for {
-			time.Sleep(probeEvery)
+			time.Sleep(every)
 			m.cfgMu.Lock()
 			stale := m.homeGen != gen || !m.homeOff
 			m.cfgMu.Unlock()
@@ -243,7 +244,7 @@ func (m *MB) failOver(why string, index bool) {
 					}
 				}
 				m.cfgMu.Unlock()
-				m.note("Your MusicBrainz server is answering again; using it.")
+				m.note(name + " is answering again; using it.")
 				return
 			}
 		}
@@ -339,7 +340,45 @@ func (m *MB) fetch(u, key string) ([]byte, error) {
 	start := time.Now()
 	body, status, err := m.fetch1(u, key)
 	m.logRequest(u, status, time.Since(start), err)
-	return body, err
+	return body, nameServer(u, err)
+}
+
+// serverName says which MusicBrainz an address is: "MusicBrainz.org", or
+// "your MusicBrainz server (mb.example.com)".
+func serverName(u string) string {
+	pu, err := url.Parse(u)
+	if err != nil {
+		return "MusicBrainz"
+	}
+	if ob, err := url.Parse(mbBase); err == nil && ob.Host == pu.Host {
+		return "MusicBrainz.org"
+	}
+	return "your MusicBrainz server (" + pu.Host + ")"
+}
+
+// nameServer puts the server's name in front of an error, so a message always
+// says which one had the trouble.
+func nameServer(u string, err error) error {
+	if err == nil {
+		return nil
+	}
+	n := serverName(u)
+	switch e := err.(type) {
+	case *unavailableError:
+		e.msg = upperFirst(n) + ": " + e.msg
+		return e
+	case *keyError:
+		e.server = n
+		return e
+	}
+	return fmt.Errorf("%s: %w", upperFirst(n), err)
+}
+
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 func (m *MB) fetch1(u, key string) ([]byte, int, error) {
@@ -371,29 +410,36 @@ func (m *MB) fetch1(u, key string) ([]byte, int, error) {
 	}
 	switch c := resp.StatusCode; {
 	case c == 503 || c == 429:
-		ue := &unavailableError{msg: fmt.Sprintf("MusicBrainz is busy (%d)", c), kind: kindBusy}
+		ue := &unavailableError{msg: fmt.Sprintf("busy (%d)", c), kind: kindBusy}
 		if ra, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && ra > 0 {
 			ue.retryAfter = time.Duration(ra) * time.Second
 		}
 		return nil, c, ue
 	case c == 502 || c == 504:
-		return nil, c, &unavailableError{msg: fmt.Sprintf("the server's gateway answered %d", c), kind: kindDown}
+		return nil, c, &unavailableError{msg: fmt.Sprintf("its gateway answered %d", c), kind: kindDown}
 	case c == 401 || c == 403:
-		return nil, c, &keyError{c}
+		return nil, c, &keyError{code: c}
 	case c == 404:
 		return nil, c, fmt.Errorf("not found")
 	case c != 200:
-		return nil, c, fmt.Errorf("MusicBrainz answered %d", c)
+		return nil, c, fmt.Errorf("answered %d", c)
 	}
 	return body, 200, nil
 }
 
 // keyError: your server refused the access key. Lookups stop (and don't go
 // to MusicBrainz.org instead) until it's fixed in Settings.
-type keyError struct{ code int }
+type keyError struct {
+	code   int
+	server string
+}
 
 func (e *keyError) Error() string {
-	return fmt.Sprintf("your MusicBrainz server refused the access key (%d). Check it in Settings", e.code)
+	n := e.server
+	if n == "" {
+		n = "your MusicBrainz server"
+	}
+	return fmt.Sprintf("%s refused the access key (%d). Check it in Settings", upperFirst(n), e.code)
 }
 
 func isKeyError(err error) bool {
