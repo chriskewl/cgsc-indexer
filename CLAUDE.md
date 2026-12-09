@@ -34,11 +34,13 @@ everywhere, on-screen text included. **Any .exe given to Chris is zipped first, 
   rebuilt row keeps its match and tags when the music (MUS_MD5) or the search terms are the same, and `manual` /
   `original` tags always. `index.csv` is backed up to `%APPDATA%\cgsc-indexer\backups\<date>\` before any change.
   Bump `RowVersion` (catalog.go) when rows gain columns or better readings, so old rows refresh.
-- Planned (Chris, after the current tests): RD = the date on the .MUS title card, always `MM/YYYY`. "JANUARY 1985",
-  "JAN. '85", "01/85", "1/85", "1/1985" -> 01/1985; a full date (10-31-86, MARCH 17, 1987) keeps month and year;
-  misspelled months still count; two-digit years are 19xx; a holiday sets the month (HALLOWEEN 10, CHRISTMAS 12);
-  a bare year -> 01/YYYY. The .MUS card wins; the .WDS date only when the card has none. A .SAX row keeps its own
-  RD when it has one. Only fills an empty RD (never overwrites a hand-typed one); check the .SAX spec's RD format.
+- Planned (Chris, after the current tests; agreed with SIDAmp's spec): new tag/column **SD** (SID date, ID3
+  TXXX "SID DATE") = when the arrangement was released, from its title card, ISO 8601: `YYYY-MM`, or `YYYY` when
+  only the year is known (a bare year is NOT filled out to January). Reading: "JANUARY 1985", "JAN. '85",
+  "01/85", "1/85", "1/1985" -> 1985-01; a full date (10-31-86, MARCH 17, 1987) keeps month and year; misspelled
+  months count; two-digit years are 19xx; a holiday sets the month (HALLOWEEN 10, CHRISTMAS 12). The .MUS card
+  wins; the .WDS date only when the card has none; a .SAX's own SD wins. Only fills an empty SD. RD stays the
+  .SAX packaging date (YYYY-MM-DD), YR the original song's year; players choose how to display SD.
 - Lengths: `songTiming` (mixer.go) steps the engines silently: LN = all voices halted, ME = start of the final
   stretch where every voice is halted or past its last note; endless after 1 hour (7 songs in CGSC 1.47; 36 real
   songs run 15-54 minutes).
