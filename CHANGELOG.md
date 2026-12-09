@@ -5,7 +5,7 @@
 - A match now sets the Title too, in MusicBrainz's spelling ("Don't Rock the Jukebox", not the title card's
   "DON'T ROCK <<>> THE JUKEBOX"); pieces matched to a composition keep the card's title. Symbols standing alone
   inside a title ("<<>>") are left out. A "reprise" is another version, not the original.
-- Reconcile: each conflict is saved the moment you decide it, so you can stop halfway (Cancel) and carry on later
+- Reconcile: each conflict is saved the moment you decide it, so you can stop halfway (Stop for Now, or the ✕) and carry on later
   by importing the same file again: what you took is already in, and a suggestion you turned down (Keep Mine) is
   remembered (import-kept.json in the settings folder) and not asked again.
 - Command line: `-propose FILE.zip` writes what a run would change to a changes file, for Import's Reconcile

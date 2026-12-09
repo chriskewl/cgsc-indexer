@@ -419,7 +419,7 @@
 
 <div class="modal" id="recon">
   <div class="box recon">
-    <div class="dhead"><h2 id="rcTitle">Import</h2><button onclick="rcCancel()">Cancel</button></div>
+    <div class="dhead"><h2 id="rcTitle">Import</h2><button id="rcX" onclick="rcCancel()" title="Close" aria-label="Close" style="font-size:16px;line-height:1;padding:4px 10px">&#x2715;</button></div>
     <div class="dbody" id="rcBody"></div>
     <div class="dfoot" id="rcFoot"></div>
   </div>
@@ -1022,8 +1022,8 @@ function rcSummary() {
   else h += "<p>Nothing would replace what you have.</p>";
   $("rcBody").innerHTML = h + "</div>";
   $("rcFoot").innerHTML = n
-    ? '<button onclick="rcCancel()">Cancel</button><span class="sp"></span><button onclick="rcAll(\'mine\')">Keep All of Mine</button><button onclick="rcAll(\'theirs\')">Take All of Theirs</button><button class="primary" onclick="rcReview(0)">Review Each Conflict</button>'
-    : '<button onclick="rcCancel()">Cancel</button><span class="sp"></span><button class="primary" onclick="rcApply()"' + (s.fills || s.verifiedSet || (s.toScan || []).length ? "" : " disabled") + ">Import</button>";
+    ? rcStopBtn() + '<span class="sp"></span><button onclick="rcAll(\'mine\')">Keep All of Mine</button><button onclick="rcAll(\'theirs\')">Take All of Theirs</button><button class="primary" onclick="rcReview(0)">Review Each Conflict</button>'
+    : rcStopBtn() + '<span class="sp"></span><button class="primary" onclick="rcApply()"' + (s.fills || s.verifiedSet || (s.toScan || []).length ? "" : " disabled") + ">Import</button>";
 }
 function rcAll(mode) {
   rc.list.forEach(c => { if (!c.verified) rc.dec[c.key] = {mode}; });
@@ -1071,7 +1071,7 @@ function rcReview(i) {
   $("rcBody").querySelectorAll("input[data-j], select[data-j]").forEach(el => el.oninput = el.onchange = mark);
   mark();
   if (rcFollow) rcWeb();
-  $("rcFoot").innerHTML = (i ? '<button onclick="rcStep(-1)">Back</button>' : "") + '<span class="sp"></span>' +
+  $("rcFoot").innerHTML = '<button onclick="rcCancel()" title="Close and carry on later: your choices so far are saved">Stop for Now</button>' + (i ? '<button onclick="rcStep(-1)">Back</button>' : "") + '<span class="sp"></span>' +
     '<span class="muted" style="margin-right:8px">Each choice is saved as you go.</span><button onclick="rcDecide(\'mine\')">Keep Mine</button><button onclick="rcDecide(\'theirs\')">Take Theirs</button>' +
     '<button class="primary" onclick="rcDecide(\'edit\')" title="Keep what the Keep column shows: any mix of yours, theirs and your own typing">Keep As Shown</button>';
 }
@@ -1141,9 +1141,16 @@ async function rcApply() {
     rc = null; loadFolders(); loadSongs();
   } catch (e) { toast(e.message); rcSummary(); }
 }
+// Before any choice, nothing has changed: Cancel. After one, choices are
+// already saved, so the button stops for now rather than undoing anything.
+function rcStopBtn() {
+  return rc && rc.done
+    ? '<button onclick="rcCancel()" title="Close and carry on later: your choices so far are saved">Stop for Now</button>'
+    : '<button onclick="rcCancel()" title="Close without importing anything">Cancel</button>';
+}
 function rcCancel() {
   if (rc && rc.done) {
-    toast(plural(rc.done, "decision is", "decisions are") + " saved. Import the same file again to carry on: what you've done won't be asked again.");
+    toast(plural(rc.done, "choice is", "choices are") + " saved. To carry on, import the same file again: only what's left will come up.");
     loadFolders(); loadSongs();
   }
   if (rc) api("/api/import/cancel", {}).catch(() => {});
