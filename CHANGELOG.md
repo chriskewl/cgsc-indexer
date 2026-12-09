@@ -8,6 +8,10 @@
   two-digit years are 19xx; Halloween is 10, Christmas 12. Shown in the review screen as SID Date (typing
   "03/1987" or "March 1987" saves 1987-03; something that isn't a date is refused) and as an optional column.
   Released (RD) must be a `YYYY-MM-DD` date. Rows refresh on the next Scan (format version 8), keeping matches.
+- Finding the artist on the title card: "RECORDED BY" / "SUNG BY" / "HIT BY" / "SONG BY" / "VOCAL:" name the
+  performer (also when the name is on the next line); "TITLE:", "BY", "COMP. BY:" before a title or name, a
+  composer's years ("(1813-1901)"), and a stray letter before the title ("G ROSEANNA") are left out; "The
+  Jackson 5" keeps its 5. Rows refresh on the next Scan (format version 9).
 - Reading the title card: a title split over two lines ("IT WOULD TAKE" / "A STRONG, STRONG MAN"), a title
   written with its letters apart ("S U N D O W N"), a title with a word the file name leaves out ("KISSING A
   FOOL" for Kissing_Fool), and file-name additions ("-Alt-", "_Remix", "_ExtWds") are all read right.

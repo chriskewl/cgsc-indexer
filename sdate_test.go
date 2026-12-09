@@ -76,3 +76,22 @@ func TestMoreReading(t *testing.T) {
 		t.Error(g.artist)
 	}
 }
+
+func TestPerformerLines(t *testing.T) {
+	for _, c := range []struct {
+		lines        []string
+		file, artist string
+	}{
+		{[]string{"AINT GOT NO HOME", "RECORDED BY", "CLARENCE \"FROGMAN\" HENRY", "2-26-61", "SID ARRANGED BY **FOXWIND"}, "Aint_Got_No_Home", "Clarence \"Frogman\" Henry"},
+		{[]string{"ABC", "WORDS & MUSIC BY THE CORPORATION", "1970 HIT BY THE JACKSON 5", "SID DONE BY SAINT BOB1"}, "Abc", "The Jackson 5"},
+		{[]string{"TITLE: BLUE MONDAY", "VOCAL: FATS DOMINO", "YEAR : 1957"}, "Blue_Monday", "Fats Domino"},
+		{[]string{"G ROSEANNA", "RECORDED BY TOTO", "SID BY MUSIC MAN3"}, "Roseanna", "Toto"},
+		{[]string{"2112", "AS PERFORMED BY ** RUSH", "MUSIC BY G.LEE A.LIFESON N.PEART"}, "2112", "Rush"},
+		{[]string{"PETER GUNN", "COMP. BY: HENRY MANCINI", "SID ARR.: ROGER AMBILL '87"}, "Peter_Gunn", "Henry Mancini"},
+	} {
+		g := guessSong(c.lines, c.file, "")
+		if g.artist != c.artist {
+			t.Errorf("%s: %q, want %q (title %q)", c.file, g.artist, c.artist, g.title)
+		}
+	}
+}

@@ -28,7 +28,7 @@ var Columns = []string{
 // RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
 // columns, lengths...). A row with an older IDX is rebuilt on the next scan,
 // keeping its matches and typed tags, even if the song's files are unchanged.
-const RowVersion = "8"
+const RowVersion = "9"
 
 var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "SD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
@@ -160,13 +160,17 @@ var (
 	reBy      = regexp.MustCompile(`(?i)^[.\s]*(WRITTEN |PERFORMED |COMPOSED |MUSIC |AS PERFORMED )?BY[\s:\-]+(.+)$`)
 	reLetters = regexp.MustCompile(`[A-Za-z]{2}`)
 	// who sings or plays it: "SUNG BY: JANET JACKSON", "AS RECORDED BY", "PERFORMED BY"
-	reSungBy = regexp.MustCompile(`(?i)^\W*(AS |ORIGINALLY )?(SUNG|PERFORMED|RECORDED|MADE FAMOUS|POPULARIZED) BY\b[\s:\-]*(.+)$`)
+	reSungBy = regexp.MustCompile(`(?i)\b(?:(?:AS |ORIGINALLY )?(?:SUNG|PERFORMED|RECORDED|MADE FAMOUS|POPULARIZED)|HIT|SONG) BY\b[\s:*\-]*(.*)$|^\W*VOCALS?\b[\s:\-]+(.+)$`)
+	// what some cards put before a title or a name: "TITLE:", "BY ", "COMP. BY:"
+	reLeadWord = regexp.MustCompile(`(?i)^\W*(TITLE|SONG|ARTIST|VOCALS?|BY|COMP|COMPOSED|COMPOSER|WRITTEN)\b\.?(\s+BY)?\s*[:\-]?\s*`)
 	// a line under the title that isn't who made the song: a subtitle in brackets
 	// or quotes, "FROM ...", a "THEME FROM ..." note
 	reNotArtist = regexp.MustCompile(`(?i)^\W*(\(|\[|"|'|FROM\b|THEME\b|LOVE THEME\b|MAIN THEME\b|SONG FROM\b|TITLE SONG\b)|\bTHEME FROM\b`)
 	// "MUSIC GEORGE MICHAEL", "MUSIC: LIONEL RICHIE": the word before the name
 	reMusicLead = regexp.MustCompile(`(?i)^\W*((MUSIC|LYRICS?|WORDS|WDS)\b\s*(&|AND|/)?\s*)+[\s:\-]*`)
 	// "HANK WILLIAMS, 1951", "ANTONIO VIVALDI (1675-1741)": years after a name
+	reTitleLead  = regexp.MustCompile(`(?i)^\W*TITLE\s*:\s*`)
+	reParenYears = regexp.MustCompile(`\s*\([^)]*\d{4}[^)]*\)`)
 	reYearTail = regexp.MustCompile(`[,\s]*\(?\b(1[5-9]|20)\d\d(\s*-\s*(1[5-9]|20)\d\d)?\b\)?\s*$`)
 	reFileTag = regexp.MustCompile(`\s*\([^)]*\)\s*`)
 )
@@ -240,7 +244,7 @@ func cleanArtist(a, arranger string) string {
 		if arr != "" && ((len(n) <= 3 && strings.HasPrefix(arr, n)) || (len(n) >= 6 && len(arr) >= 6 && n[:6] == arr[:6])) {
 			continue
 		}
-		if len(n) == 1 && !strings.EqualFold(w, "a") && !strings.EqualFold(w, "&") {
+		if len(n) == 1 && !strings.EqualFold(w, "a") && !strings.EqualFold(w, "&") && !(n[0] >= '0' && n[0] <= '9') {
 			continue
 		}
 		keep = append(keep, w)
@@ -258,6 +262,10 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	fn := norm(ft)
 	titleIdx, titleEnd := -1, -1
 	for i, l := range lines {
+		// "G ROSEANNA": a letter left over from a graphic before the title
+		if f := strings.Fields(l); len(f) > 1 && len(f[0]) == 1 && norm(strings.Join(f[1:], " ")) == fn {
+			l = strings.Join(f[1:], " ")
+		}
 		ln := norm(l)
 		if ln == "" || reCredit.MatchString(l) {
 			continue
@@ -310,7 +318,7 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	if g.title == "" {
 		g.title = ft
 	}
-	g.title = titleCase(undecorate(g.title))
+	g.title = titleCase(undecorate(reTitleLead.ReplaceAllString(g.title, "")))
 	for i, l := range lines {
 		if !reOrigSong.MatchString(l) {
 			continue
@@ -330,12 +338,18 @@ func guessSong(lines []string, base, arranger string) songGuess {
 		break
 	}
 	// artist: whoever sings or plays it, when the text says ("SUNG BY")
-	for _, l := range lines {
-		if m := reSungBy.FindStringSubmatch(l); m != nil {
-			if a := strings.TrimSpace(reDate.ReplaceAllString(m[3], "")); norm(a) != "" {
-				g.artist = a
-				break
-			}
+	for i, l := range lines {
+		m := reSungBy.FindStringSubmatch(l)
+		if m == nil || reCredit.MatchString(strings.SplitN(strings.ToUpper(l), " BY", 2)[0]) {
+			continue
+		}
+		a := m[1] + m[2]
+		if strings.TrimSpace(a) == "" && i+1 < len(lines) && !reCredit.MatchString(lines[i+1]) {
+			a = lines[i+1] // "RECORDED BY" / "CLARENCE "FROGMAN" HENRY"
+		}
+		if a = strings.TrimSpace(reDate.ReplaceAllString(a, "")); norm(a) != "" {
+			g.artist = a
+			break
 		}
 	}
 	// else a BY line that is not the arranger's credit
@@ -384,7 +398,9 @@ func guessSong(lines []string, base, arranger string) songGuess {
 			}
 		}
 	}
+	g.artist = reLeadWord.ReplaceAllString(g.artist, "")
 	g.artist = reMusicLead.ReplaceAllString(g.artist, "")
+	g.artist = reParenYears.ReplaceAllString(g.artist, "")
 	g.artist = reYearTail.ReplaceAllString(g.artist, "")
 	g.artist = titleCase(cleanArtist(strings.Trim(g.artist, " .,:-"), arranger))
 	return g
