@@ -1,8 +1,7 @@
 # A private MusicBrainz server for CGSC Indexer
 
-A brief for setting up a copy of MusicBrainz on Chris Kewl's WAN Proxmox server, so that CGSC Indexer (used by
-Chris and by Peter Weighill, curator of the CGSC, in the UK) can look up songs without MusicBrainz.org's rate limit
-of about one request a second per connection.
+How to set up your own copy of MusicBrainz, so that CGSC Indexer can look up songs without MusicBrainz.org's rate
+limit of about one request a second per connection, and share it with the few people you give its access key.
 
 ## Goal
 
@@ -53,7 +52,8 @@ It must return JSON with a `recordings` list. The same request without the heade
 
 ## The server
 
-- **Where:** a VM (not a container) on the WAN Proxmox server, ideally on its own VLAN.
+- **Where:** a virtual machine (not a container) or a server of its own, ideally kept apart from the rest of your
+  network.
 - **Size:** MusicBrainz's own Docker setup recommends a 16-thread x86-64 CPU, 16 GB RAM and 350 GB of disk for a
   copy with search, which this needs. Searching is what CGSC Indexer does most.
 - **Software:** MusicBrainz's official Docker setup, `https://github.com/metabrainz/musicbrainz-docker`, following
@@ -90,14 +90,15 @@ mb.example.com {
 
   with `CGSC_MB_KEY` set in Caddy's environment to a long random key (for example the output of
   `openssl rand -hex 32`). Only `/ws/2/` requests carrying that exact key reach MusicBrainz; anything else gets 401.
-- Open only port 443 (and 80, for Caddy's certificate) to the VM on the router. A DNS name pointing at the WAN
+- Open only port 443 (and 80, for Caddy's certificate) to it on your router. A DNS name pointing at your public
   address is needed for HTTPS.
 - Optional: limit each IP to a sensible rate at the proxy, so a leaked key can't be used to hammer the server.
 
 ## Handing over
 
-When it passes the `curl` check above, Chris enters the address and the access key in CGSC Indexer's Settings page
-(**MusicBrainz server: Your own server**), presses **Test Connection**, and sends Peter the same two values.
+When it passes the `curl` check above, enter the address and the access key in CGSC Indexer's Settings page
+(**MusicBrainz Server: Your Own Server**), press **Test Connection**, and give the same two values, privately, to
+whoever else should use it.
 
 ## Licenses
 
