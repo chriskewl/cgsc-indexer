@@ -142,9 +142,9 @@ func keepFromOld(old, nw Row) {
 	if autoOriginal {
 		return
 	}
-	// a lookup that found only maybes, made with search terms this version
+	// a lookup that found only maybes (or nothing), made with search terms this version
 	// reads differently: look it up again with the new ones
-	if old["MATCH"] == MatchReview && !sameQuery {
+	if (old["MATCH"] == MatchReview || old["MATCH"] == MatchNone) && !sameQuery {
 		return
 	}
 	byHand := old["MATCH"] == MatchManual || old["MATCH"] == MatchOriginal

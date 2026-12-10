@@ -7,6 +7,8 @@
   aliases. A piece by a composer born before 1900 (Fillmore's and Sousa's marches) is matched to the composition
   when no recording of it by him turns up. A part of a long piece ("Concerto for Clarinet Pt3") is looked up as
   the piece; its title keeps the part.
+- A song MusicBrainz found nothing for is looked up again when a newer version reads its card differently (before,
+  only songs left for review were).
 
 - Finds the original when MusicBrainz spells the title differently ("Cats in the Cradle" finds Harry Chapin's
   1974 "Cat’s in the Cradle", not a 2010 compilation): with few answers, it asks again with the title's words
