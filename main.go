@@ -85,6 +85,7 @@ type App struct {
 	wavCache []wavEntry
 	cli      bool   // run from the command line: log to the console too
 	since    string // command line: skip songs matched at or after this MATCH_DATE
+	terms    map[string]termFix // command line -terms: search terms (or a match) chosen by hand, by FOLDER/FILE
 	propose  *proposals // command line: write suggestions to a changes file instead of the index files
 	web      *webWindow // the web search window beside the Reconcile screen
 }
@@ -207,7 +208,11 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 				if a.since != "" && r["MATCH_DATE"] >= a.since {
 					continue
 				}
-				if m == "" || m == MatchPending || (redo && (m == MatchReview || m == MatchNone)) || (redoAuto && m == MatchAuto) {
+				_, fixed := a.terms[f+"/"+r["FILE"]]
+				if fixed && (m == MatchManual || m == MatchOriginal) {
+					fixed = false // never over a match made by hand
+				}
+				if fixed || m == "" || m == MatchPending || (redo && (m == MatchReview || m == MatchNone)) || (redoAuto && m == MatchAuto) {
 					list = append(list, todo{f, r["FILE"], r["SOURCE"]})
 				}
 			}
@@ -256,7 +261,17 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 			if wasAuto { // the old match's album, year and genre make way for the new one's
 				work["AL"], work["YR"], work["GN"] = "", "", ""
 			}
-			err := a.mb.MatchRow(work, retry)
+			tf, fixed := a.terms[t.folder+"/"+t.file]
+			if fixed {
+				wasAuto = false // chosen by hand: it replaces what was there
+				tf.apply(work)
+			}
+			var err error
+			if fixed && tf.MBID != "" {
+				err = a.mb.MatchChosen(work, tf.MBID, tf.Type)
+			} else {
+				err = a.mb.MatchRow(work, retry)
+			}
 			// MusicBrainz busy (503) or out of reach: pause on this song and ask
 			// again, for as long as it takes (Stop still works). An error never
 			// makes a song "none": it stays as it was (pending stays pending).

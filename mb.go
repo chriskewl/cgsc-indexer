@@ -1265,6 +1265,29 @@ func (m *MB) composerWork(r Row, title, artist string, fresh bool) (bool, error)
 	return true, nil
 }
 
+// MatchChosen matches a song to a recording or work picked by a person (a
+// review, or a -terms file): its tags are filled in from it, as manual.
+func (m *MB) MatchChosen(r Row, id, typ string) error {
+	var d Details
+	var err error
+	if typ == "work" {
+		d, err = m.WorkDetails(id)
+	} else {
+		typ = "recording"
+		d, err = m.Details(id, nil)
+	}
+	if err != nil {
+		return err
+	}
+	for _, t := range []string{"AR", "AL", "YR", "GN", "CO", "LY"} {
+		r[t] = "" // the chosen one's, not the last guess's
+	}
+	applyDetails(r, d)
+	r["MB_ID"], r["MB_TYPE"], r["MB_SCORE"] = id, typ, "100"
+	r["MATCH"] = MatchManual
+	return nil
+}
+
 // sameComposers says whether works all have the same composers: one piece,
 // not several of the same title.
 func sameComposers(works []mbWork) bool {
@@ -1359,8 +1382,9 @@ type mbWorkRel struct {
 	Begin     string `json:"begin"`
 	End       string `json:"end"`
 	Artist    *struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		SortName string `json:"sort-name"`
 	} `json:"artist"`
 	Work *struct {
 		ID    string `json:"id"`
@@ -1529,7 +1553,20 @@ func (m *MB) findWorks(title, artist string, fresh bool, max int) ([]mbWork, err
 // taken when he was born before 1900 (Henry Fillmore's marches), not only
 // before records.
 func (m *MB) findWorksEra(title, artist string, fresh bool, max int, anyEra bool) ([]mbWork, error) {
-	works, err := m.searchWorks(title, artist, fresh)
+	out, err := m.findWorksIn(title, artist, fresh, max, anyEra, artist)
+	if err != nil || len(out) > 0 || artist == "" {
+		return out, err
+	}
+	// none with the card's spelling of the composer ("Modest Petrovitch
+	// Mussorgsky", "Tschaikowsky"): search the title alone and keep those by
+	// a composer of (nearly) that surname
+	return m.findWorksIn(title, artist, fresh, max, anyEra, "")
+}
+
+// findWorksIn is findWorksEra with the name the search itself is given
+// (searchAs: the artist, or "" for the title alone).
+func (m *MB) findWorksIn(title, artist string, fresh bool, max int, anyEra bool, searchAs string) ([]mbWork, error) {
+	works, err := m.searchWorks(title, searchAs, fresh)
 	var we *workSearchError
 	if errors.As(err, &we) {
 		m.cfgMu.Lock()
@@ -1552,7 +1589,7 @@ func (m *MB) findWorksEra(title, artist string, fresh bool, max int, anyEra bool
 		if len(out) >= max || looked >= 8 {
 			break
 		}
-		if artist == "" && !titleMatches(title, w.Title) {
+		if searchAs == "" && artist == "" && !titleMatches(title, w.Title) {
 			continue // by title alone: the same title, not one inside a longer name
 		}
 		if !workTitleMatches(title, w.Title) {
@@ -1572,7 +1609,7 @@ func (m *MB) findWorksEra(title, artist string, fresh bool, max int, anyEra bool
 		if artist != "" { // its composer or lyricist must be the song's artist
 			var who *mbWorkRel
 			for _, c := range append(comp, lyr...) {
-				if c.Artist != nil && artistMatches(artist, artistName(c.Artist.Name)) {
+				if c.Artist != nil && (artistMatches(artist, artistName(c.Artist.Name)) || sameSurname(artist, c.Artist.SortName, c.Artist.Name)) {
 					c := c
 					who = &c
 					break
@@ -1599,6 +1636,57 @@ func (m *MB) findWorksEra(title, artist string, fresh bool, max int, anyEra bool
 		}
 	}
 	return out, nil
+}
+
+// sameSurname tells whether a card's name and a MusicBrainz artist have the
+// same surname, allowing for an old spelling: "Peter Ilyitch Tschaikowsky" and
+// "Tchaikovsky, Pyotr Ilyich", "Fredrick Chopin" and "Chopin, Frédéric".
+func sameSurname(card, sortName, name string) bool {
+	f := strings.Fields(strings.NewReplacer(",", " ", ".", " ").Replace(card))
+	for len(f) > 1 && reNameSuffix.MatchString(f[len(f)-1]) {
+		f = f[:len(f)-1]
+	}
+	if len(f) < 2 { // a surname alone is too little to go on
+		return false
+	}
+	want := norm(f[len(f)-1])
+	got := ""
+	if i := strings.Index(sortName, ","); i > 0 {
+		got = norm(sortName[:i])
+	} else if g := strings.Fields(name); len(g) > 0 {
+		got = norm(g[len(g)-1])
+	}
+	if len(want) < 4 || got == "" {
+		return false
+	}
+	if len(want) < 8 { // a short name must be spelled the same ("Lennon" is not "Lennox")
+		return want == got
+	}
+	return levenshtein(want, got) <= 2
+}
+
+var reNameSuffix = regexp.MustCompile(`(?i)^(jr|sr|i|ii|iii|iv)$`)
+
+// levenshtein is the edit distance between two strings.
+func levenshtein(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	prev := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur := make([]int, len(rb)+1)
+		cur[0] = i
+		for j := 1; j <= len(rb); j++ {
+			c := 1
+			if ra[i-1] == rb[j-1] {
+				c = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+c)
+		}
+		prev = cur
+	}
+	return prev[len(rb)]
 }
 
 // canonicalArtist is MusicBrainz's own spelling of a name, found through its

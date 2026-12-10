@@ -7,6 +7,12 @@
   aliases. A piece by a composer born before 1900 (Fillmore's and Sousa's marches) is matched to the composition
   when no recording of it by him turns up. A part of a long piece ("Concerto for Clarinet Pt3") is looked up as
   the piece; its title keeps the part.
+- A composer spelled the old way is found by surname: "Modest Petrovitch Mussorgsky" and "Peter Ilyitch
+  Tschaikowsky" find Mussorgsky's and Tchaikovsky's pieces (when the card's spelling finds none, the title is
+  searched alone and the pieces by a composer of nearly that surname kept).
+- Command line: `-terms FILE` (FOLDER, FILE, TITLE, ARTIST, MB_ID, MB_TYPE) looks songs up with search terms
+  chosen by hand, or matches them to the recording or work given; `match -why` shows MusicBrainz IDs, and
+  `work:TITLE` lists compositions.
 - A song MusicBrainz found nothing for is looked up again when a newer version reads its card differently (before,
   only songs left for review were).
 

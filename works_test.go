@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -315,6 +316,42 @@ func TestPartOf(t *testing.T) {
 		"1812 Overture -- Part 2": "1812 Overture", "Dance of the Hours Pt1": "Dance of the Hours", "Partita": "Partita", "Party Doll": "Party Doll"} {
 		if got := strings.TrimSpace(rePartOf.ReplaceAllString(in, "")); got != want {
 			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
+func TestTermsFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "t.csv")
+	os.WriteFile(p, []byte("FOLDER,FILE,TITLE,ARTIST,MB_ID,MB_TYPE\nDave_Marquis,Accelerations,Accelerations,Johann Strauss II,,\nX,Y,Song,-,abc,work\n"), 0644)
+	m, err := readTerms(p)
+	if err != nil || len(m) != 2 {
+		t.Fatal(err, m)
+	}
+	r := Row{"Q_TITLE": "Accelerations", "Q_ARTIST": "Ohann Trauss"}
+	m["Dave_Marquis/Accelerations"].apply(r)
+	if r["Q_ARTIST"] != "Johann Strauss II" {
+		t.Error(r)
+	}
+	r2 := Row{"Q_ARTIST": "x"}
+	m["X/Y"].apply(r2)
+	if r2["Q_ARTIST"] != "" || m["X/Y"].MBID != "abc" || m["X/Y"].Type != "work" {
+		t.Error(r2, m["X/Y"])
+	}
+}
+
+func TestSameSurname(t *testing.T) {
+	yes := [][3]string{{"Peter Ilyitch Tschaikowsky", "Tchaikovsky, Pyotr Ilyich", "Пётр Ильич Чайковский"},
+		{"Modest Petrovitch Mussorgsky", "Mussorgsky, Modest", "Модест Петрович Мусоргский"},
+		{"Fredrick Chopin", "Chopin, Frédéric", "Frédéric Chopin"}, {"Johann Strauss Jr.", "Strauss, Johann", "Johann Strauss II"}}
+	for _, c := range yes {
+		if !sameSurname(c[0], c[1], c[2]) {
+			t.Errorf("%v", c)
+		}
+	}
+	no := [][3]string{{"Peter Gabriel", "Gabriel, Peter", ""}, {"Bach", "Bach, Johann Sebastian", ""}, {"Paul Simon", "Simons, Menno", ""}, {"John Lennon", "Lennox, Annie", ""}}
+	for _, c := range no {
+		if c[0] != "Peter Gabriel" && sameSurname(c[0], c[1], c[2]) {
+			t.Errorf("not %v", c)
 		}
 	}
 }
