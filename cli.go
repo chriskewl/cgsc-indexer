@@ -176,7 +176,7 @@ func whyCLI(args []string) int {
 		}
 		al, _ := bestAlbum(r.Releases)
 		fmt.Printf("%3d %s t=%v a=%v org=%d %s | %s | %s | %s (%s)\n", r.Score, r.ID, titleMatches(args[2], r.Title),
-			artistMatches(artist, creditName(r.ArtistCredit)), originality(r), r.FirstReleaseDate, r.Title, creditName(r.ArtistCredit), al.Title, r.Disambiguation)
+			artistMatches(artist, creditName(r.ArtistCredit)), originality(r), firstDate(r), r.Title, creditName(r.ArtistCredit), al.Title, r.Disambiguation)
 	}
 	return 0
 }

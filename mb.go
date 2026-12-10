@@ -1,23 +1,23 @@
 package main
 
 import (
-	"errors"
-	"net"
 	"encoding/json"
-	"math/rand"
-	"strconv"
+	"errors"
 	"fmt"
 	"io"
+	"math/rand"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
-	"unicode"
 	"sync"
 	"time"
+	"unicode"
 )
 
 // MusicBrainz asks for at most one request a second and a User-Agent
@@ -27,26 +27,26 @@ var mbBase = "https://musicbrainz.org/ws/2"
 const userAgent = "cgsc-indexer/" + Version + " ( https://chriskewl.com )"
 
 type MB struct {
-	mu       sync.Mutex
-	last     time.Time
-	gap      time.Duration // time between requests: grows after a 503, eases back after successes
-	cacheMu  sync.Mutex
-	cache    map[string]string
-	path     string
-	dirty    int
-	client   *http.Client
-	Offline  bool
+	mu      sync.Mutex
+	last    time.Time
+	gap     time.Duration // time between requests: grows after a 503, eases back after successes
+	cacheMu sync.Mutex
+	cache   map[string]string
+	path    string
+	dirty   int
+	client  *http.Client
+	Offline bool
 
-	cfgMu        sync.Mutex
-	Server, Key  string    // your own MusicBrainz server, and its access key ("" = MusicBrainz.org)
-	homeFails    int       // your server's failed requests in a row
-	homeOff      bool      // failed over to MusicBrainz.org until your server answers again
-	homeGen      int       // which failover the checking goroutine belongs to
-	canaryAt     time.Time // when yours last found "Yesterday" (its search index works)
-	workNoteAt   time.Time // when the Log last said its work search is out
-	logMu        sync.Mutex
-	MinScore     int       // automatic matches need this MusicBrainz score or more
-	Notify       func(string)
+	cfgMu       sync.Mutex
+	Server, Key string    // your own MusicBrainz server, and its access key ("" = MusicBrainz.org)
+	homeFails   int       // your server's failed requests in a row
+	homeOff     bool      // failed over to MusicBrainz.org until your server answers again
+	homeGen     int       // which failover the checking goroutine belongs to
+	canaryAt    time.Time // when yours last found "Yesterday" (its search index works)
+	workNoteAt  time.Time // when the Log last said its work search is out
+	logMu       sync.Mutex
+	MinScore    int // automatic matches need this MusicBrainz score or more
+	Notify      func(string)
 }
 
 func newMB(cachePath string) *MB {
@@ -749,12 +749,31 @@ func (m *MB) searchOriginal(title, artist string, fresh bool) ([]mbRecording, er
 			return nil, err
 		}
 	}
-	if b, ok := best(); ok && len(b.FirstReleaseDate) >= 4 {
-		if y, err := strconv.Atoi(b.FirstReleaseDate[:4]); err == nil && y > 1900 {
-			if err := add(fmt.Sprintf(" AND status:official AND video:false AND firstreleasedate:[* TO %d-12-31]", y-1)); err != nil {
-				return nil, err
+	// step back toward the first release: ask for anything before the
+	// earliest one so far, again while that finds earlier ones (all of Roy
+	// Orbison's "Crying"s score 100, and his 1961 single isn't among the
+	// first 25; three or four steps reach it)
+	earliest := func() int {
+		e := 0
+		for _, r := range recs {
+			if len(r.FirstReleaseDate) < 4 || !titleMatches(title, r.Title) || !artistMatches(artist, creditName(r.ArtistCredit)) {
+				continue
+			}
+			if y, err := strconv.Atoi(r.FirstReleaseDate[:4]); err == nil && y > 1900 && (e == 0 || y < e) {
+				e = y
 			}
 		}
+		return e
+	}
+	for i, y := 0, earliest(); i < 5 && y > 1900; i++ {
+		if err := add(fmt.Sprintf(" AND status:official AND video:false AND firstreleasedate:[* TO %d-12-31]", y-1)); err != nil {
+			return nil, err
+		}
+		e := earliest()
+		if e >= y || e == 0 {
+			break
+		}
+		y = e
 	}
 	return recs, nil
 }
@@ -909,7 +928,11 @@ func originality(r mbRecording) int {
 	if r.Video {
 		return 0 // a music video, not the record
 	}
-	if reNotOriginal.MatchString(r.Disambiguation) || reNotOriginal.MatchString(stripParts(r.Title)) {
+	tail := ""
+	if i := strings.Index(r.Title, " - "); i > 0 {
+		tail = r.Title[i+3:] // "Crying - Live: Melbourne Festival Hall"
+	}
+	if reNotOriginal.MatchString(r.Disambiguation) || reNotOriginal.MatchString(stripParts(r.Title)) || reNotOriginal.MatchString(tail) {
 		return 0
 	}
 	studio, liveOnly := false, len(r.Releases) > 0
@@ -928,6 +951,15 @@ func originality(r mbRecording) int {
 		return 2
 	}
 	return 1
+}
+
+// yearOf is a date's year, or 0.
+func yearOf(d string) int {
+	if len(d) < 4 {
+		return 0
+	}
+	y, _ := strconv.Atoi(d[:4])
+	return y
 }
 
 // stripParts keeps only the bracketed parts of a title ("Song (live)" ->
@@ -974,8 +1006,9 @@ func firstDate(r mbRecording) string {
 // compilation matches as well as the original does.
 func rankCandidates(recs []mbRecording, title, artist string) []mbRecording {
 	type sc struct {
-		r          mbRecording
+		r                 mbRecording
 		agree, org, exact int
+		late              bool // ten years or more after the earliest such recording: a reissue
 	}
 	var l []sc
 	for _, r := range recs {
@@ -989,7 +1022,25 @@ func rankCandidates(recs []mbRecording, title, artist string) []mbRecording {
 				ex = 1 // the artist alone, not "Ironik feat. Elton John"
 			}
 		}
-		l = append(l, sc{r, a, originality(r), ex})
+		l = append(l, sc{r: r, agree: a, org: originality(r), exact: ex})
+	}
+	// the earliest year among the recordings that agree best and aren't
+	// live or the like; one ten years or more after it is a reissue ("The
+	// End of the World", 1962, put out again as a single in 2024)
+	top, first := 0, 0
+	for _, x := range l {
+		top = max(top, x.agree)
+	}
+	for _, x := range l {
+		if y := yearOf(firstDate(x.r)); x.agree == top && x.org >= 1 && y > 0 && (first == 0 || y < first) {
+			first = y
+		}
+	}
+	for i := range l {
+		// (one with no date at all is no better: it can't show it's first)
+		if y := yearOf(firstDate(l[i].r)); first > 0 && (y == 0 || y >= first+10) {
+			l[i].late = true
+		}
 	}
 	sort.SliceStable(l, func(i, j int) bool {
 		if l[i].agree != l[j].agree {
@@ -998,6 +1049,9 @@ func rankCandidates(recs []mbRecording, title, artist string) []mbRecording {
 		// an original studio recording first, even over a name spelled just
 		// like the card's: "Anderson" on a 1988 Christmas compilation is not
 		// Leroy Anderson's 1950 "Sleigh Ride"
+		if l[i].late != l[j].late {
+			return !l[i].late
+		}
 		if l[i].org != l[j].org {
 			return l[i].org > l[j].org
 		}

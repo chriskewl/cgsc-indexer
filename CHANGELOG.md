@@ -13,6 +13,9 @@
 - Command line: `-terms FILE` (FOLDER, FILE, TITLE, ARTIST, MB_ID, MB_TYPE) looks songs up with search terms
   chosen by hand, or matches them to the recording or work given; `match -why` shows MusicBrainz IDs, and
   `work:TITLE` lists compositions.
+- Originals over reissues: the search steps back through earlier release dates until it finds the first one, and
+  a recording ten years or more after the earliest (or with no date) ranks after it ("Yesterday" is the 1965
+  original, not a 1991 medley album); a recording titled "Song - Live: ..." counts as live.
 - A song MusicBrainz found nothing for is looked up again when a newer version reads its card differently (before,
   only songs left for review were).
 
