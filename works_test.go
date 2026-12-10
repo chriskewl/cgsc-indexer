@@ -240,3 +240,12 @@ func TestHymnCards(t *testing.T) {
 		}
 	}
 }
+
+func TestDropUnknown(t *testing.T) {
+	if got := strings.Join(dropUnknown([]string{"Unknown", "Thomas A. Dorsey"}), ", "); got != "Thomas A. Dorsey" {
+		t.Error(got)
+	}
+	if got := strings.Join(dropUnknown([]string{"Anonymous"}), ", "); got != "Anonymous" {
+		t.Error(got)
+	}
+}

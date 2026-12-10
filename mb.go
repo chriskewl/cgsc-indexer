@@ -1401,6 +1401,21 @@ func artistName(n string) string {
 	return n
 }
 
+// dropUnknown leaves out "Unknown" and "Anonymous" beside a named writer
+// ("Unknown, Thomas A. Dorsey" is Thomas A. Dorsey).
+func dropUnknown(names []string) []string {
+	var out []string
+	for _, n := range names {
+		if n != "Unknown" && n != "Anonymous" {
+			out = append(out, n)
+		}
+	}
+	if len(out) == 0 {
+		return names
+	}
+	return out
+}
+
 type mbArtist struct {
 	Genres   []mbGenre `json:"genres"`
 	LifeSpan struct {
@@ -1540,6 +1555,7 @@ func (m *MB) WorkDetails(id string) (Details, error) {
 	for _, c := range lyr {
 		ln = appendUnique(ln, artistName(c.Artist.Name))
 	}
+	cn, ln = dropUnknown(cn), dropUnknown(ln)
 	d.AR = strings.Join(cn, ", ")
 	d.CO = d.AR
 	d.LY = strings.Join(ln, ", ")
