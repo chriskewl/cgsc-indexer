@@ -1566,6 +1566,34 @@ func (m *MB) findWorksEra(title, artist string, fresh bool, max int, anyEra bool
 // findWorksIn is findWorksEra with the name the search itself is given
 // (searchAs: the artist, or "" for the title alone).
 func (m *MB) findWorksIn(title, artist string, fresh bool, max int, anyEra bool, searchAs string) ([]mbWork, error) {
+	want := max
+	if artist != "" {
+		max = max + 4 // a few more, to put the composer's own first (below)
+	}
+	out, err := m.findWorksAll(title, artist, fresh, max, anyEra, searchAs)
+	if err != nil || artist == "" {
+		return out, err
+	}
+	// the piece itself before an arrangement of it with more writers
+	// (Emerson, Lake & Palmer's "The Old Castle" has Mussorgsky too)
+	others := func(w mbWork) int {
+		comp, _ := writers(w)
+		n := 0
+		for _, c := range comp {
+			if c.Artist != nil && !artistMatches(artist, artistName(c.Artist.Name)) && !sameSurname(artist, c.Artist.SortName, c.Artist.Name) {
+				n++
+			}
+		}
+		return n
+	}
+	sort.SliceStable(out, func(i, j int) bool { return others(out[i]) < others(out[j]) })
+	if len(out) > want {
+		out = out[:want]
+	}
+	return out, nil
+}
+
+func (m *MB) findWorksAll(title, artist string, fresh bool, max int, anyEra bool, searchAs string) ([]mbWork, error) {
 	works, err := m.searchWorks(title, searchAs, fresh)
 	var we *workSearchError
 	if errors.As(err, &we) {
@@ -1636,6 +1664,33 @@ func (m *MB) findWorksIn(title, artist string, fresh bool, max int, anyEra bool,
 		}
 	}
 	return out, nil
+}
+
+// relName is a writer's name in letters a tag can hold: MusicBrainz names
+// some in their own script ("Пётр Ильич Чайковский"), so then its sort name,
+// turned round ("Tchaikovsky, Pyotr Ilyich" -> "Pyotr Ilyich Tchaikovsky").
+func relName(c mbWorkRel) string {
+	n := artistName(c.Artist.Name)
+	if cleanTag(n) != "" && norm(cleanTag(n)) != "" && latinish(n) {
+		return n
+	}
+	if sn := c.Artist.SortName; sn != "" && latinish(sn) {
+		if i := strings.Index(sn, ", "); i > 0 {
+			return sn[i+2:] + " " + sn[:i]
+		}
+		return sn
+	}
+	return n
+}
+
+// latinish: written in Latin letters (accents allowed), not Cyrillic, Greek...
+func latinish(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) && !unicode.In(r, unicode.Latin) {
+			return false
+		}
+	}
+	return true
 }
 
 // sameSurname tells whether a card's name and a MusicBrainz artist have the
@@ -1755,13 +1810,13 @@ func (m *MB) WorkDetails(id string) (Details, error) {
 	comp, lyr := writers(w)
 	var cn, ln []string
 	for _, c := range comp {
-		cn = appendUnique(cn, artistName(c.Artist.Name))
+		cn = appendUnique(cn, relName(c))
 		if d.YR == "" && len(c.Begin) >= 4 {
 			d.YR = c.Begin[:4]
 		}
 	}
 	for _, c := range lyr {
-		ln = appendUnique(ln, artistName(c.Artist.Name))
+		ln = appendUnique(ln, relName(c))
 	}
 	cn, ln = dropUnknown(cn), dropUnknown(ln)
 	d.AR = strings.Join(cn, ", ")

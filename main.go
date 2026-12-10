@@ -263,6 +263,11 @@ func (a *App) matchJob(folders []string, redo, redoAuto bool) func(ctx context.C
 			}
 			tf, fixed := a.terms[t.folder+"/"+t.file]
 			if fixed {
+				if wasAuto { // the old automatic match's tags go with it
+					for _, k := range []string{"AR", "AL", "YR", "GN", "CO", "LY"} {
+						work[k] = ""
+					}
+				}
 				wasAuto = false // chosen by hand: it replaces what was there
 				tf.apply(work)
 			}
