@@ -28,7 +28,7 @@ var Columns = []string{
 // RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
 // columns, lengths...). A row with an older IDX is rebuilt on the next scan,
 // keeping its matches and typed tags, even if the song's files are unchanged.
-const RowVersion = "14"
+const RowVersion = "15"
 
 var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "SD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
@@ -200,6 +200,9 @@ var (
 	reNameLife = regexp.MustCompile(`^\s*([A-Za-z][A-Za-z .,'-]{3,40}?)\s*\(\s*1[2-9]\d\d\s*-\s*((1[2-9]|20)\d\d)?\s*\)`)
 	reLeadBy   = regexp.MustCompile(`(?i)^BY\s+`)
 )
+
+// a part number and what follows it: "Pt3 Larghetto", "Part 2", "-- Part 2", "(2)"
+var rePartOf = regexp.MustCompile(`(?i)[\s,-]*(\b(pt|part)\.?\s*\d+\b.*|\(\d\)\s*)$`)
 
 var reInKey = regexp.MustCompile(`(?i)_in_[A-G]$`)
 
@@ -901,6 +904,10 @@ func buildRowMus(dir, rel string, sf *songFiles, lengths *SongLengths) Row {
 	r["Q_TITLE"] = cleanTag(g.title)
 	r["Q_ARTIST"] = cleanTag(g.artist)
 	r["TI"] = r["Q_TITLE"]
+	// one part of a long piece: look up the piece ("Concerto for Clarinet Pt3")
+	if t := strings.TrimSpace(rePartOf.ReplaceAllString(r["Q_TITLE"], "")); len(t) >= 4 {
+		r["Q_TITLE"] = t
+	}
 	r["AN"] = arrangerFor(rel)
 	ly, co, sy := songCredits(mi.lines, r["AN"])
 	r["LY"], r["CO"] = cleanTag(ly), cleanTag(co)

@@ -309,3 +309,12 @@ func TestComposerWorkFillmore(t *testing.T) {
 		t.Fatalf("got %s %s %q", r["MATCH"], r["MB_TYPE"], r["AR"])
 	}
 }
+
+func TestPartOf(t *testing.T) {
+	for in, want := range map[string]string{"Concerto for Clarinet Pt3": "Concerto for Clarinet", "Clarinet Quintet in a Major Pt3 Larghetto": "Clarinet Quintet in a Major",
+		"1812 Overture -- Part 2": "1812 Overture", "Dance of the Hours Pt1": "Dance of the Hours", "Partita": "Partita", "Party Doll": "Party Doll"} {
+		if got := strings.TrimSpace(rePartOf.ReplaceAllString(in, "")); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
