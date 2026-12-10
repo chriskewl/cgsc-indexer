@@ -272,3 +272,40 @@ func TestRankOriginalOverExactName(t *testing.T) {
 		t.Error(luceneTerms("Cat's in the Cradle"))
 	}
 }
+
+// A composer named over the years he lived is the artist.
+func TestLifeYearsComposer(t *testing.T) {
+	for _, c := range []struct {
+		lines        []string
+		base, artist string
+	}{
+		{[]string{"ADDIO, DEL PASSATO", "FROM 'LA TRAVIATA'", "GIUSEPPE VERDI", "(1813-1901)", "1-29-94"}, "Addi_Del_Passato", "Giuseppe Verdi"},
+		{[]string{"ARIA", "GOLDBERG VARIATIONS", "JOHANN SEBASTIAN BACH", "(1685-1750)"}, "Aria", "Johann Sebastian Bach"},
+		{[]string{"ETUDE IN C MINOR, OPUS 10, #12", "FREDERIC CHOPIN (1810-1849) WAS", "CONSIDERED 'MR. PIANO' IN HIS"}, "Etude_in_C_Minor_Op10_No12", "Frederic Chopin"},
+		{[]string{"AUSTRIAN SONG", "J.A. PACHER", "1816-1871"}, "Austrian_Song", "J.A. Pacher"},
+		{[]string{"COMEDIANS' GALLOP", "DMITRI KABALEVSKY", "(1904-)", "12-27-91"}, "Comedians_Gallop", "Dmitri Kabalevsky"},
+	} {
+		g := guessSong(c.lines, c.base, "Dave Marquis")
+		if !strings.EqualFold(g.artist, c.artist) {
+			t.Errorf("%s: artist %q, want %q", c.base, g.artist, c.artist)
+		}
+	}
+}
+
+// A march by a composer born before 1900, with no recording of it by him: the composition.
+func TestComposerWorkFillmore(t *testing.T) {
+	w := `{"id":"wf","score":100,"title":"Americans We","relations":[{"type":"composer","direction":"backward","artist":{"id":"hf","name":"Henry Fillmore"}}]}`
+	m := fakeMB(t, map[string]string{
+		"/work":      `{"works":[` + w + `]}`,
+		"/work/wf":   w,
+		"/artist/hf": `{"id":"hf","name":"Henry Fillmore","life-span":{"begin":"1881-12-03"},"genres":[]}`,
+		"/recording": `{"recordings":[]}`,
+	})
+	r := Row{"Q_TITLE": "Americans We", "Q_ARTIST": "Henry Fillmore"}
+	if err := m.MatchRow(r, false); err != nil {
+		t.Fatal(err)
+	}
+	if r["MATCH"] != MatchAuto || r["MB_TYPE"] != "work" || r["AR"] != "Henry Fillmore" {
+		t.Fatalf("got %s %s %q", r["MATCH"], r["MB_TYPE"], r["AR"])
+	}
+}

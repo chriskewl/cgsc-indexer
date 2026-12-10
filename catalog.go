@@ -28,7 +28,7 @@ var Columns = []string{
 // RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
 // columns, lengths...). A row with an older IDX is rebuilt on the next scan,
 // keeping its matches and typed tags, even if the song's files are unchanged.
-const RowVersion = "13"
+const RowVersion = "14"
 
 var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "SD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
@@ -191,6 +191,14 @@ var (
 	reLyricTail = regexp.MustCompile(`^(.*?)[,;]?\s*(LYRICS?|WORDS)$`)
 	reDedication = regexp.MustCompile(`(?i)^\W*(FOR|TO|DEDICATED TO|IN MEMORY OF)\s+[A-Z]`)
 	reNoOne     = regexp.MustCompile(`(?i)^\W*(AUTHORS?|COMPOSERS?|ARTISTS?)?\W*(UNKNOWN|ANONYMOUS)\W*$`)
+)
+
+var (
+	// the years someone lived, on a line of their own: "(1840-1893)", "1816-1871", "(1904-)"
+	reLifeYears = regexp.MustCompile(`^\s*\(?\s*1[2-9]\d\d\s*-\s*((1[2-9]|20)\d\d)?\s*\)?\s*$`)
+	// a name with them: "FREDERIC CHOPIN (1810-1849)"
+	reNameLife = regexp.MustCompile(`^\s*([A-Za-z][A-Za-z .,'-]{3,40}?)\s*\(\s*1[2-9]\d\d\s*-\s*((1[2-9]|20)\d\d)?\s*\)`)
+	reLeadBy   = regexp.MustCompile(`(?i)^BY\s+`)
 )
 
 var reInKey = regexp.MustCompile(`(?i)_in_[A-G]$`)
@@ -427,6 +435,20 @@ func guessSong(lines []string, base, arranger string) songGuess {
 		if a = strings.TrimSpace(reDate.ReplaceAllString(a, "")); norm(a) != "" {
 			g.artist = a
 			break
+		}
+	}
+	// else a composer's name over (or beside) the years he lived:
+	// "GIUSEPPE VERDI" / "(1813-1901)", "FREDERIC CHOPIN (1810-1849)"
+	for i, l := range lines {
+		if g.artist != "" || (titleIdx >= 0 && i <= titleEnd) {
+			continue
+		}
+		if reLifeYears.MatchString(l) {
+			if i-1 > titleEnd && !credit(lines[i-1]) && !reLifeYears.MatchString(lines[i-1]) && lineDate(lines[i-1]) == "" {
+				g.artist = reLeadBy.ReplaceAllString(strings.TrimSpace(lines[i-1]), "")
+			}
+		} else if m := reNameLife.FindStringSubmatch(l); m != nil && !credit(l) {
+			g.artist = reLeadBy.ReplaceAllString(strings.TrimSpace(m[1]), "")
 		}
 	}
 	// else a BY line that is not the arranger's credit

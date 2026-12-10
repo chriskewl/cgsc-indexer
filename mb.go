@@ -1208,6 +1208,11 @@ func (m *MB) MatchRow(r Row, fresh bool) error {
 		return err
 	}
 	if len(recs) == 0 {
+		if artist != "" {
+			if ok, err := m.composerWork(r, title, artist, fresh); err != nil || ok {
+				return err
+			}
+		}
 		r["MATCH"] = MatchNone
 		r["MB_ID"], r["MB_TYPE"], r["MB_SCORE"] = "", "", ""
 		return nil
@@ -1233,8 +1238,31 @@ func (m *MB) MatchRow(r Row, fresh bool) error {
 		r["MATCH"] = MatchAuto
 		return nil
 	}
+	if artist != "" {
+		if ok, err := m.composerWork(r, title, artist, fresh); err != nil || ok {
+			return err
+		}
+	}
 	r["MATCH"] = MatchReview
 	return nil
+}
+
+// composerWork: no recording by the card's artist, but a piece of that title
+// by him as composer (a march by Henry Fillmore, born 1881, too late for the
+// before-records rule): the composition is the song.
+func (m *MB) composerWork(r Row, title, artist string, fresh bool) (bool, error) {
+	w, err := m.findWorkEra(title, artist, fresh, true)
+	if err != nil || w == nil || w.Score < m.minScore() {
+		return false, err
+	}
+	d, err := m.WorkDetails(w.ID)
+	if err != nil {
+		return false, err
+	}
+	r["MB_ID"], r["MB_TYPE"], r["MB_SCORE"] = w.ID, "work", fmt.Sprint(w.Score)
+	applyDetails(r, d)
+	r["MATCH"] = MatchAuto
+	return true, nil
 }
 
 // sameComposers says whether works all have the same composers: one piece,
@@ -1464,6 +1492,17 @@ func (m *MB) artist(id string) (mbArtist, error) {
 // beforeRecords tells whether a composer's music predates recording:
 // "[traditional]" and "[anonymous]", or someone born before 1870.
 func (m *MB) beforeRecords(c mbWorkRel) (bool, error) {
+	return m.bornBefore(c, recordsBegan)
+}
+
+// composersEnd: a composer born before this wrote for bands, orchestras and
+// parlors, not records (Fillmore 1881, Sousa 1854); his piece is matched
+// as a composition when no recording of it by him turns up.
+const composersEnd = 1900
+
+// bornBefore tells whether a work's composer was born before year (the
+// traditional, anonymous and unknown count as before).
+func (m *MB) bornBefore(c mbWorkRel, year int) (bool, error) {
 	if c.Artist == nil {
 		return false, nil
 	}
@@ -1476,13 +1515,20 @@ func (m *MB) beforeRecords(c mbWorkRel) (bool, error) {
 		return false, err
 	}
 	y, _ := strconv.Atoi(a.LifeSpan.Begin[:min(4, len(a.LifeSpan.Begin))])
-	return y > 0 && y < recordsBegan, nil
+	return y > 0 && y < year, nil
 }
 
 // findWorks returns up to max works whose title holds the song's and whose
 // composer (or lyricist) is the song's artist, and whose composer's music
 // predates records. Pop songs fall through to the recording search.
 func (m *MB) findWorks(title, artist string, fresh bool, max int) ([]mbWork, error) {
+	return m.findWorksEra(title, artist, fresh, max, false)
+}
+
+// findWorksEra is findWorks; with anyEra, a piece by the song's composer is
+// taken when he was born before 1900 (Henry Fillmore's marches), not only
+// before records.
+func (m *MB) findWorksEra(title, artist string, fresh bool, max int, anyEra bool) ([]mbWork, error) {
 	works, err := m.searchWorks(title, artist, fresh)
 	var we *workSearchError
 	if errors.As(err, &we) {
@@ -1537,8 +1583,12 @@ func (m *MB) findWorks(title, artist string, fresh bool, max int) ([]mbWork, err
 			}
 		}
 		old := false
+		before := recordsBegan
+		if anyEra && artist != "" {
+			before = composersEnd
+		}
 		for _, c := range comp {
-			if ok, err := m.beforeRecords(c); err != nil {
+			if ok, err := m.bornBefore(c, before); err != nil {
 				return nil, err
 			} else if ok {
 				old = true
@@ -1551,12 +1601,54 @@ func (m *MB) findWorks(title, artist string, fresh bool, max int) ([]mbWork, err
 	return out, nil
 }
 
+// canonicalArtist is MusicBrainz's own spelling of a name, found through its
+// aliases ("Peter Ilyitch Tschaikowsky" is Pyotr Ilyich Tchaikovsky), or ""
+// when it has no sure answer or the name is already its own.
+func (m *MB) canonicalArtist(name string, fresh bool) (string, error) {
+	q := "artist:" + luceneQuote(name) + " OR alias:" + luceneQuote(name)
+	body, err := m.fetchCached("/artist", url.Values{"query": {q}, "limit": {"3"}}, fresh)
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		Artists []struct {
+			Name  string `json:"name"`
+			Score int    `json:"score"`
+		} `json:"artists"`
+	}
+	if json.Unmarshal(body, &res) != nil || len(res.Artists) == 0 {
+		return "", nil
+	}
+	a := res.Artists[0]
+	if a.Score < 95 || (len(res.Artists) > 1 && res.Artists[1].Score >= 95) || norm(a.Name) == norm(name) {
+		return "", nil
+	}
+	return a.Name, nil
+}
+
 // findWork is the best work for a song, or nil if it isn't one from before
 // records.
 func (m *MB) findWork(title, artist string, fresh bool) (*mbWork, error) {
-	l, err := m.findWorks(title, artist, fresh, 1)
-	if err != nil || len(l) == 0 {
+	return m.findWorkEra(title, artist, fresh, false)
+}
+
+// findWorkEra is findWork, trying MusicBrainz's spelling of the composer's
+// name when the card's finds nothing ("Tschaikowsky").
+func (m *MB) findWorkEra(title, artist string, fresh, anyEra bool) (*mbWork, error) {
+	l, err := m.findWorksEra(title, artist, fresh, 1, anyEra)
+	if err != nil {
 		return nil, err
+	}
+	if len(l) == 0 && artist != "" {
+		if c, err := m.canonicalArtist(artist, fresh); err == nil && c != "" {
+			l, err = m.findWorksEra(title, c, fresh, 1, anyEra)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(l) == 0 {
+		return nil, nil
 	}
 	return &l[0], nil
 }

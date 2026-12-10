@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Classical cards: a name over (or beside) the years the composer lived ("GIUSEPPE VERDI" / "(1813-1901)") is the
+  artist. A composer's name spelled the old way ("Peter Ilyitch Tschaikowsky") is looked up through MusicBrainz's
+  aliases. A piece by a composer born before 1900 (Fillmore's and Sousa's marches) is matched to the composition
+  when no recording of it by him turns up.
+
 - Finds the original when MusicBrainz spells the title differently ("Cats in the Cradle" finds Harry Chapin's
   1974 "Cat’s in the Cradle", not a 2010 compilation): with few answers, it asks again with the title's words
   loose. An original studio recording now ranks above a compilation even when the compilation's artist is
