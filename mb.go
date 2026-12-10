@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode"
 	"sync"
 	"time"
 )
@@ -656,10 +657,24 @@ func (m *MB) search(title, artist string, fresh bool) ([]mbRecording, error) {
 	return m.searchQ(title, artist, "", fresh)
 }
 
+// luceneTerms is a title as loose words, not a phrase: "Cats in the Cradle"
+// then finds "Cat’s in the Cradle" too.
+func luceneTerms(s string) string {
+	var w []string
+	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		w = append(w, f)
+	}
+	return "(" + strings.Join(w, " ") + ")"
+}
+
 // searchQ is search with an extra Lucene clause (" AND status:official").
 func (m *MB) searchQ(title, artist, extra string, fresh bool) ([]mbRecording, error) {
 	title, artist = undecorate(title), undecorate(artist)
 	q := "recording:" + luceneQuote(title)
+	if strings.HasPrefix(extra, "~terms") { // the title as loose words
+		extra = strings.TrimPrefix(extra, "~terms")
+		q = "recording:" + luceneTerms(title)
+	}
 	if artist != "" {
 		q += " AND artist:" + luceneQuote(artist)
 	}
@@ -721,6 +736,13 @@ func (m *MB) searchOriginal(title, artist string, fresh bool) ([]mbRecording, er
 		}
 		recs = rankCandidates(recs, title, artist)
 		return nil
+	}
+	// few answers: the title may be spelled another way there ("Cats" for
+	// "Cat’s"), so ask again with its words loose
+	if len(recs) < 10 && len(strings.Fields(title)) > 1 {
+		if err := add("~terms"); err != nil {
+			return nil, err
+		}
 	}
 	if b, ok := best(); !ok || originality(b) < 2 {
 		if err := add(" AND status:official AND primarytype:(album OR single OR ep) AND video:false"); err != nil {
@@ -953,28 +975,34 @@ func firstDate(r mbRecording) string {
 func rankCandidates(recs []mbRecording, title, artist string) []mbRecording {
 	type sc struct {
 		r          mbRecording
-		agree, org int
+		agree, org, exact int
 	}
 	var l []sc
 	for _, r := range recs {
-		a := 0
+		a, ex := 0, 0
 		if titleMatches(title, r.Title) {
 			a += 3
 		}
 		if artistMatches(artist, creditName(r.ArtistCredit)) {
 			a += 2
 			if norm(artist) == norm(creditName(r.ArtistCredit)) {
-				a++ // the artist alone, not "Ironik feat. Elton John"
+				ex = 1 // the artist alone, not "Ironik feat. Elton John"
 			}
 		}
-		l = append(l, sc{r, a, originality(r)})
+		l = append(l, sc{r, a, originality(r), ex})
 	}
 	sort.SliceStable(l, func(i, j int) bool {
 		if l[i].agree != l[j].agree {
 			return l[i].agree > l[j].agree
 		}
+		// an original studio recording first, even over a name spelled just
+		// like the card's: "Anderson" on a 1988 Christmas compilation is not
+		// Leroy Anderson's 1950 "Sleigh Ride"
 		if l[i].org != l[j].org {
 			return l[i].org > l[j].org
+		}
+		if l[i].exact != l[j].exact {
+			return l[i].exact > l[j].exact
 		}
 		di, dj := firstDate(l[i].r), firstDate(l[j].r)
 		if di != dj {

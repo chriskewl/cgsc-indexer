@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Finds the original when MusicBrainz spells the title differently ("Cats in the Cradle" finds Harry Chapin's
+  1974 "Cat’s in the Cradle", not a 2010 compilation): with few answers, it asks again with the title's words
+  loose. An original studio recording now ranks above a compilation even when the compilation's artist is
+  spelled just like the card ("Anderson" on a 1988 Christmas album vs Leroy Anderson's 1950 "Sleigh Ride").
+
 - Hymns, classical and traditional pieces with no composer on the card are looked up as compositions by their
   title alone ("Abide with Me": W. H. Monk's tune, with Henry Lyte's words). Taken automatically only when one
   piece from before records is clearly the one; otherwise it goes to review with those pieces listed first.

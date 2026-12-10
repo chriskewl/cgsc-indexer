@@ -249,3 +249,26 @@ func TestDropUnknown(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// An original studio recording ranks above a compilation, even one whose
+// artist is spelled just like the card's.
+func TestRankOriginalOverExactName(t *testing.T) {
+	rec := func(id, artist, date, sec string) mbRecording {
+		r := mbRecording{ID: id, Title: "Sleigh Ride", FirstReleaseDate: date, Score: 100}
+		r.ArtistCredit = []mbArtistCredit{{Name: artist}}
+		rel := mbRelease{Status: "Official"}
+		rel.ReleaseGroup.PrimaryType = "Album"
+		if sec != "" {
+			rel.ReleaseGroup.SecondaryTypes = []string{sec}
+		}
+		r.Releases = []mbRelease{rel}
+		return r
+	}
+	got := rankCandidates([]mbRecording{rec("comp", "Anderson", "1988", "Compilation"), rec("leroy", "Leroy Anderson", "1950", "")}, "Sleigh Ride", "Anderson")
+	if got[0].ID != "leroy" {
+		t.Errorf("got %s first", got[0].ID)
+	}
+	if luceneTerms("Cat's in the Cradle") != "(Cat s in the Cradle)" {
+		t.Error(luceneTerms("Cat's in the Cradle"))
+	}
+}
