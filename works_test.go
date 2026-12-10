@@ -184,3 +184,59 @@ func TestOriginalOverRemakes(t *testing.T) {
 		t.Fatal("a 5.1 mix is another version")
 	}
 }
+
+// A hymn with no artist on its card: matched to the composition by its title
+// alone when there's one clear piece from before records.
+func TestHymnByTitleAlone(t *testing.T) {
+	work := func(id, comp string) string {
+		return `{"id":"` + id + `","score":100,"title":"Abide With Me","relations":[{"type":"composer","direction":"backward","artist":{"id":"` + comp + `","name":"` + comp + `"}}]}`
+	}
+	routes := map[string]string{
+		"/work":          `{"works":[` + work("w1", "monk") + `,` + work("w2", "newman") + `]}`,
+		"/work/w1":       work("w1", "monk"),
+		"/artist/monk":   `{"id":"monk","name":"William Henry Monk","life-span":{"begin":"1823-03-16"},"genres":[]}`,
+		"/artist/newman": `{"id":"newman","name":"Randy Newman","life-span":{"begin":"1943"},"genres":[]}`,
+	}
+	m := fakeMB(t, routes)
+	r := Row{"Q_TITLE": "Abide with Me", "Q_ARTIST": ""}
+	if err := m.MatchRow(r, false); err != nil {
+		t.Fatal(err)
+	}
+	if r["MATCH"] != MatchAuto || r["MB_TYPE"] != "work" || r["MB_ID"] != "w1" {
+		t.Fatalf("got %s %s %s, want auto work w1", r["MATCH"], r["MB_TYPE"], r["MB_ID"])
+	}
+	// two different old composers of that title, scored alike: not sure, so review
+	routes["/work"] = `{"works":[` + work("w1", "monk") + `,` + strings.Replace(work("w3", "liszt"), `"score":100`, `"score":95`, 1) + `]}`
+	routes["/artist/liszt"] = `{"id":"liszt","name":"Franz Liszt","life-span":{"begin":"1811"},"genres":[]}`
+	m = fakeMB(t, routes)
+	r = Row{"Q_TITLE": "Abide with Me", "Q_ARTIST": ""}
+	m.MatchRow(r, false)
+	if r["MATCH"] != MatchReview || r["MB_TYPE"] != "work" {
+		t.Fatalf("got %s %s, want review of the composition", r["MATCH"], r["MB_TYPE"])
+	}
+}
+
+// Reading the artist and title off Allan Weseman's hymn cards.
+func TestHymnCards(t *testing.T) {
+	for _, c := range []struct {
+		lines       []string
+		base, title string
+		artist      string
+	}{
+		{[]string{"O    ALL THAT THRILLS MY SOUL", "            IS JESUS", "  PROGRAMMED BY ALLAN WESEMAN", "     JACKSONVILLE, FLORIDA", "            05/21/12"},
+			"All_that_Thrills_my_Soul", "All That Thrills My Soul Is Jesus", ""},
+		{[]string{"O      THE BLOOD WILL NEVER", "         LOSE IT'S POWER", "  PROGRAMMED BY ALLAN WESEMAN", " JACKSONVILLE, FLORIDA 08/16/12"},
+			"Blood_will_Never_lose_its_Power", "The Blood Will Never Lose It's Power", ""},
+		{[]string{"O  THE CANNON IN D BY PACHELBEL", "  ENTERED INTO SIDPLAYER FORMAT", "         BY ALLAN WESEMAN", " JACKSONVILLE, FLORIDA 10/30/11"},
+			"Cannon_in_D", "Cannon in D", "Pachelbel"},
+		{[]string{"O      OH, WHAT A SAVIOR", "  ALLAN WESEMAN, JACKSONVILLE"}, "Oh_What_a_Savior", "Oh, What a Savior", ""},
+		{[]string{"THE LILLIPUTIAN BAZAAR", "RAGTIME TUNE BY JOSEPH LAMB", "PROGRAMMMED BY ALLAN WESEMAN"}, "Lilliputian_Bazaar", "The Lilliputian Bazaar", "Joseph Lamb"},
+		{[]string{"THE PROMISE", "WHEN IN ROME"}, "The_Promise", "The Promise", "When in Rome"},
+		{[]string{"I CROSS MY HEART", "FOR LORI"}, "I_Cross_My_Heart", "I Cross My Heart", ""},
+	} {
+		g := guessSong(c.lines, c.base, "Allan Weseman")
+		if g.title != c.title || g.artist != c.artist {
+			t.Errorf("%s: got %q / %q, want %q / %q", c.base, g.title, g.artist, c.title, c.artist)
+		}
+	}
+}

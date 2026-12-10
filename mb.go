@@ -1133,16 +1133,35 @@ func (m *MB) MatchRow(r Row, fresh bool) error {
 		r["MATCH"] = MatchNone
 		return nil
 	}
-	// a piece written before records (classical, traditional): the
-	// composition is the song, not any one of its thousands of recordings
-	if artist != "" {
-		w, err := m.findWork(title, artist, fresh)
-		if err != nil {
-			return err
+	// a piece written before records (classical, traditional, hymns): the
+	// composition is the song, not any one of its thousands of recordings.
+	// With no artist on the card, by its title alone: taken only when the
+	// pieces of that title from before records all have the same composer,
+	// or the first is well ahead ("Abide with Me": W. H. Monk's tune, 100,
+	// before Samuel Liddle's, 89); else left for review with them first.
+	{
+		var w *mbWork
+		sure := true
+		if artist != "" {
+			found, err := m.findWork(title, artist, fresh)
+			if err != nil {
+				return err
+			}
+			w = found
+		} else {
+			works, err := m.findWorks(title, "", fresh, 3)
+			if err != nil {
+				return err
+			}
+			if len(works) > 0 {
+				w = &works[0]
+				// one piece, or one far ahead of the rest (MusicBrainz's score)
+				sure = sameComposers(works) || works[0].Score-works[1].Score >= 10
+			}
 		}
 		if w != nil {
 			r["MB_ID"], r["MB_TYPE"], r["MB_SCORE"] = w.ID, "work", fmt.Sprint(w.Score)
-			if w.Score < m.minScore() {
+			if w.Score < m.minScore() || !sure {
 				r["MATCH"] = MatchReview
 				return nil
 			}
@@ -1190,10 +1209,32 @@ func (m *MB) MatchRow(r Row, fresh bool) error {
 	return nil
 }
 
+// sameComposers says whether works all have the same composers: one piece,
+// not several of the same title.
+func sameComposers(works []mbWork) bool {
+	key := func(w mbWork) string {
+		c, _ := writers(w)
+		var ids []string
+		for _, r := range c {
+			if r.Artist != nil {
+				ids = append(ids, r.Artist.ID)
+			}
+		}
+		sort.Strings(ids)
+		return strings.Join(ids, ",")
+	}
+	for _, w := range works[1:] {
+		if key(w) != key(works[0]) {
+			return false
+		}
+	}
+	return true
+}
+
 // Candidates returns ranked candidates for the review screen.
 func (m *MB) Candidates(title, artist string) ([]Candidate, error) {
 	var out []Candidate
-	if artist != "" { // compositions from before records come first
+	{ // compositions from before records come first (by title alone when there's no artist)
 		works, err := m.findWorks(title, artist, false, 3)
 		if err != nil {
 			return nil, err
@@ -1292,7 +1333,10 @@ const recordsBegan = 1870
 
 func (m *MB) searchWorks(title, artist string, fresh bool) ([]mbWork, error) {
 	title, artist = undecorate(title), undecorate(artist)
-	q := "work:" + luceneQuote(title) + " AND artist:" + luceneQuote(artist)
+	q := "work:" + luceneQuote(title)
+	if artist != "" {
+		q += " AND artist:" + luceneQuote(artist)
+	}
 	body, err := m.fetchCached("/work", url.Values{"query": {q}, "limit": {"25"}}, fresh)
 	if err != nil {
 		return nil, err
@@ -1419,6 +1463,9 @@ func (m *MB) findWorks(title, artist string, fresh bool, max int) ([]mbWork, err
 		if len(out) >= max || looked >= 8 {
 			break
 		}
+		if artist == "" && !titleMatches(title, w.Title) {
+			continue // by title alone: the same title, not one inside a longer name
+		}
 		if !workTitleMatches(title, w.Title) {
 			continue
 		}
@@ -1433,16 +1480,18 @@ func (m *MB) findWorks(title, artist string, fresh bool, max int) ([]mbWork, err
 			w = full
 			comp, lyr = writers(w)
 		}
-		var who *mbWorkRel
-		for _, c := range append(comp, lyr...) {
-			if c.Artist != nil && artistMatches(artist, artistName(c.Artist.Name)) {
-				c := c
-				who = &c
-				break
+		if artist != "" { // its composer or lyricist must be the song's artist
+			var who *mbWorkRel
+			for _, c := range append(comp, lyr...) {
+				if c.Artist != nil && artistMatches(artist, artistName(c.Artist.Name)) {
+					c := c
+					who = &c
+					break
+				}
 			}
-		}
-		if who == nil {
-			continue
+			if who == nil {
+				continue
+			}
 		}
 		old := false
 		for _, c := range comp {

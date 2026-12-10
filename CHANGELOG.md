@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Hymns, classical and traditional pieces with no composer on the card are looked up as compositions by their
+  title alone ("Abide with Me": W. H. Monk's tune, with Henry Lyte's words). Taken automatically only when one
+  piece from before records is clearly the one; otherwise it goes to review with those pieces listed first.
+- Better reading of title cards: a title carried on to the next line ("ALL THAT THRILLS MY SOUL" / "IS JESUS",
+  "THE BLOOD WILL NEVER" / "LOSE IT'S POWER"); a writer named on the title line ("THE CANNON IN D BY
+  PACHELBEL"); "MUSIC BY X" or "RAGTIME TUNE BY X" gives X, not the whole line; graphic letters at both ends
+  ("B DIRTY DIANA B"). The arranger's own lines ("PROGRAMMED BY…", "SIDTHESIZED BY…", his name with his town)
+  and dedications ("FOR LORI") are never taken for the artist. "Cannon_in_D" is in D, not part D.
+
 ## 1.0R2 (2026-12-09)
 
 - SID date follows the latest .SAX spec: a two-digit year is 20xx if that year has already come, otherwise 19xx

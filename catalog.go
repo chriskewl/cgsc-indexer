@@ -28,7 +28,7 @@ var Columns = []string{
 // RowVersion goes up whenever a newer cgsc-indexer reads songs better (new
 // columns, lengths...). A row with an older IDX is rebuilt on the next scan,
 // keeping its matches and typed tags, even if the song's files are unchanged.
-const RowVersion = "12"
+const RowVersion = "13"
 
 var TagTypes = []string{"TK", "TI", "AR", "AL", "YR", "RD", "SD", "GN", "BP", "CO", "LY", "AN", "SY"}
 
@@ -147,7 +147,7 @@ func parseSax(d []byte) saxInfo {
 // ---------------------------------------------------------------- song text
 
 var (
-	reCredit  = regexp.MustCompile(`(?i)\b(SID|VOICE|VOICES|ARR|ARRG|ARRANGED|ARRANGEMENT|WDS|WORDS BY|LYRICS BY|STEREO|SIDRANGED|PROGRAMMED|ENTERED)\b|DC STAR`)
+	reCredit  = regexp.MustCompile(`(?i)\b(SID|VOICE|VOICES|ARR|ARRG|ARRANGED|ARRANGEMENT|WDS|WORDS BY|LYRICS BY|STEREO|SIDRANGED|PROGRAM\w*|ENTERED|SIDPLAYER|COMMODORE|FIRST ATTEMPT|SID\w*(IZED|ISED|DED)|SIDTHESIZED|SYNTHESIZED|TRANSCRIBED|CODED|KEYED|TYPED|COURTES\w*|ENSID|MODIFIED|REQUESTED|DONE ON)\b|DC STAR`)
 	reDate    = regexp.MustCompile(`(?i)\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|SEPT|OCT|NOV|DEC)[A-Z]*\.?\s+'?(19|20)?\d\d\b|\b\d{1,2}/(\d{1,2}/)?\d{2,4}\b|^\s*(19|20)\d\d\s*$`)
 	rePartSfx = regexp.MustCompile(`_[A-D]$`)
 	reOrig    = regexp.MustCompile(`(?i)\bORIGINAL\b`)
@@ -187,6 +187,20 @@ type songGuess struct {
 
 // reFileMark finds what file names add to a title: "-Alt-", "_Remix",
 // "_ExtWds", "_Stereo".
+var (
+	reLyricTail = regexp.MustCompile(`^(.*?)[,;]?\s*(LYRICS?|WORDS)$`)
+	reDedication = regexp.MustCompile(`(?i)^\W*(FOR|TO|DEDICATED TO|IN MEMORY OF)\s+[A-Z]`)
+	reNoOne     = regexp.MustCompile(`(?i)^\W*(AUTHORS?|COMPOSERS?|ARTISTS?)?\W*(UNKNOWN|ANONYMOUS)\W*$`)
+)
+
+var reInKey = regexp.MustCompile(`(?i)_in_[A-G]$`)
+
+// words that carry a title on to the next line ("ALL THAT THRILLS MY SOUL" /
+// "IS JESUS"): such a line is the rest of the title, not the artist
+// ("FOR LORI" is a dedication, "AND RICKY VAN SHELTON" a duet partner, "WAS (NOT WAS)" a band: not these)
+var contWords = map[string]bool{"IS": true, "ARE": true, "WERE": true, "LIKE": true, "OF": true,
+	"IN": true, "ON": true, "WITH": true, "THAT": true} // not WHEN ("WHEN IN ROME"), WHO: bands
+
 var reFileMark = regexp.MustCompile(`(?i)([_\-]+(alt|remix|rmx|ext ?wds|extwds|xwds|wds|stereo|mono)[_\-]*)+$`)
 
 // remnantOf tells whether a line is the title again with letters missing:
@@ -238,7 +252,9 @@ func wordsWithin(title, line string) bool {
 
 func fileTitle(base string) string {
 	t := reFileMark.ReplaceAllString(base, "")
-	t = rePartSfx.ReplaceAllString(t, "")
+	if !reInKey.MatchString(t) { // "Cannon_in_D" is in D, not part D
+		t = rePartSfx.ReplaceAllString(t, "")
+	}
 	t = reFileTag.ReplaceAllString(t, " ")
 	t = strings.ReplaceAll(t, "_", " ")
 	return titleCase(strings.ToUpper(strings.TrimSpace(t)))
@@ -278,6 +294,11 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	g := songGuess{}
 	ft := fileTitle(base)
 	fn := norm(ft)
+	an := norm(arranger)
+	// a credit line: the usual words, or the arranger's own name with his town
+	credit := func(l string) bool {
+		return reCredit.MatchString(l) || (len(an) >= 6 && strings.Contains(norm(l), an))
+	}
 	titleIdx, titleEnd := -1, -1
 	for i, l := range lines {
 		// "G ROSEANNA": a letter left over from a graphic before the title
@@ -285,7 +306,7 @@ func guessSong(lines []string, base, arranger string) songGuess {
 			l = strings.Join(f[1:], " ")
 		}
 		ln := norm(l)
-		if ln == "" || reCredit.MatchString(l) {
+		if ln == "" || credit(l) {
 			continue
 		}
 		if ln == fn {
@@ -295,12 +316,31 @@ func guessSong(lines []string, base, arranger string) songGuess {
 			}
 			break
 		}
-		// a title split over two lines: "IT WOULD TAKE" / "A STRONG, STRONG MAN"
-		if len(ln) >= 3 && strings.HasPrefix(fn, ln) && i+1 < len(lines) {
-			rest, nl := fn[len(ln):], lines[i+1]
+		// a title split over two lines: "IT WOULD TAKE" / "A STRONG, STRONG MAN";
+		// also "O THE BLOOD WILL NEVER" / "LOSE IT'S POWER" for
+		// Blood_will_Never_lose_its_Power (a graphic letter, and a "THE" the
+		// file name leaves out)
+		l2 := l
+		if f := strings.Fields(l2); len(f) > 1 && len(f[0]) == 1 && !strings.EqualFold(f[0], "A") && !strings.EqualFold(f[0], "I") {
+			f = f[1:]
+			// "B DIRTY DIANA B": a graphic letter at each end
+			if n := len(f); n > 1 && len(f[n-1]) == 1 && !strings.EqualFold(f[n-1], "A") && !strings.EqualFold(f[n-1], "I") {
+				f = f[:n-1]
+			}
+			l2 = strings.Join(f, " ")
+		}
+		ln2 := norm(l2)
+		if f := strings.Fields(l2); len(f) > 1 && strings.EqualFold(f[0], "THE") && !strings.HasPrefix(fn, "the") && strings.HasPrefix(fn, norm(strings.Join(f[1:], " "))) {
+			ln2 = norm(strings.Join(f[1:], " "))
+		}
+		if len(ln2) >= 3 && strings.HasPrefix(fn, ln2) && i+1 < len(lines) {
+			rest, nl := fn[len(ln2):], lines[i+1]
 			if nn := norm(nl); rest != "" && strings.HasPrefix(nn, rest) {
 				titleIdx, titleEnd = i, i+1
-				if nn == rest {
+				l = l2
+				if letterSpaced(l) || letterSpaced(nl) {
+					// "P A S A D E N A": keep the file name's spelling
+				} else if nn == rest {
 					g.title = l + " " + nl
 				} else if m := reByName.FindStringSubmatch(nl); m != nil {
 					// "LOOKING FOR BY U2": the line goes on to name the artist
@@ -321,20 +361,39 @@ func guessSong(lines []string, base, arranger string) songGuess {
 		}
 		// the title with a word or two the file name leaves out:
 		// "THROWING IT ALL AWAY" for Throwing_it_Away
-		if wordsWithin(ft, l) {
+		if wordsWithin(ft, l2) {
 			titleIdx, titleEnd = i, i
-			g.title = l
+			g.title = l2
 			break
 		}
 		if (len(fn) >= 5 && strings.Contains(ln, fn) && len(ln) <= len(fn)*3) ||
 			(len(ln) >= 6 && strings.Contains(fn, ln) && len(ln)*10 >= len(fn)*6) {
 			titleIdx, titleEnd = i, i // the title line, but with extra words: keep the file name
+			// "THE CANNON IN D BY PACHELBEL": the line goes on to name the writer
+			if m := reByName.FindStringSubmatch(l); m != nil && strings.Contains(norm(strings.SplitN(strings.ToUpper(l), " BY", 2)[0]), fn) {
+				g.byLine = strings.TrimSpace(m[1])
+			}
 			break
 		}
 	}
 	g.titleLine = titleIdx
 	if g.title == "" {
 		g.title = ft
+	}
+	// the title carried on to the next line: "ALL THAT THRILLS MY SOUL" / "IS JESUS"
+	if titleIdx >= 0 && titleEnd+1 < len(lines) {
+		nl := strings.TrimSpace(lines[titleEnd+1])
+		f := strings.Fields(strings.ToUpper(nl))
+		if len(f) >= 2 && len(f) <= 4 && contWords[f[0]] && !credit(nl) && lineDate(nl) == "" &&
+			!strings.Contains(" "+strings.ToUpper(nl)+" ", " BY ") && !strings.Contains(strings.ToUpper(nl), "WISH") &&
+			!strings.Contains(norm(g.title), norm(nl)) {
+			if g.title == ft && !strings.Contains(fn, norm(nl)) {
+				g.title = strings.ToUpper(ft) + " " + nl
+			} else if g.title != ft {
+				g.title += " " + nl
+			}
+			titleEnd++
+		}
 	}
 	g.title = titleCase(undecorate(reTitleLead.ReplaceAllString(g.title, "")))
 	for i, l := range lines {
@@ -358,11 +417,11 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	// artist: whoever sings or plays it, when the text says ("SUNG BY")
 	for i, l := range lines {
 		m := reSungBy.FindStringSubmatch(l)
-		if m == nil || reCredit.MatchString(strings.SplitN(strings.ToUpper(l), " BY", 2)[0]) {
+		if m == nil || credit(strings.SplitN(strings.ToUpper(l), " BY", 2)[0]) {
 			continue
 		}
 		a := m[1] + m[2]
-		if strings.TrimSpace(a) == "" && i+1 < len(lines) && !reCredit.MatchString(lines[i+1]) {
+		if strings.TrimSpace(a) == "" && i+1 < len(lines) && !credit(lines[i+1]) {
 			a = lines[i+1] // "RECORDED BY" / "CLARENCE "FROGMAN" HENRY"
 		}
 		if a = strings.TrimSpace(reDate.ReplaceAllString(a, "")); norm(a) != "" {
@@ -375,7 +434,7 @@ func guessSong(lines []string, base, arranger string) songGuess {
 		if g.artist != "" {
 			break
 		}
-		if (titleIdx >= 0 && i >= titleIdx && i <= titleEnd) || reCredit.MatchString(l) {
+		if (titleIdx >= 0 && i >= titleIdx && i <= titleEnd) || credit(l) {
 			continue
 		}
 		if m := reBy.FindStringSubmatch(l); m != nil {
@@ -393,10 +452,19 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	}
 	for j := titleEnd + 1; g.artist == "" && titleIdx >= 0 && j < len(lines) && j <= titleEnd+3; j++ {
 		l := lines[j]
-		if reNotArtist.MatchString(l) || reSubtitle.MatchString(l) || lineDate(l) != "" || remnantOf(l, g.title) {
+		if reNotArtist.MatchString(l) || reSubtitle.MatchString(l) || lineDate(l) != "" || remnantOf(l, g.title) ||
+			reDedication.MatchString(l) { // "FOR LORI": a dedication
+
 			continue // "(TILL IT'S GONE)", "FROM BEETLEJUICE", "OVERTURE", a date: look at the next line
 		}
-		if !reCredit.MatchString(l) && !reDate.MatchString(l) && !reOrig.MatchString(l) &&
+		if m := reByName.FindStringSubmatch(l); m != nil && !credit(l) && strings.TrimSpace(m[1]) != "" {
+			g.artist = m[1] // "RAGTIME TUNE BY JOSEPH LAMB"
+			// "MAURICE YVAIN, LYRIC BY CHANNING": the composer comes first
+			pre := strings.TrimSpace(strings.SplitN(strings.ToUpper(l), " BY", 2)[0])
+			if mm := reLyricTail.FindStringSubmatch(pre); mm != nil && norm(mm[1]) != "" {
+				g.artist = mm[1]
+			}
+		} else if !credit(l) && !reDate.MatchString(l) && !reOrig.MatchString(l) &&
 			len(strings.Fields(l)) <= 6 && !strings.HasSuffix(strings.ToUpper(l), " BY") {
 			g.artist = l
 		}
@@ -405,7 +473,7 @@ func guessSong(lines []string, base, arranger string) songGuess {
 	// title from the file name: the first plain line that names someone
 	if g.artist == "" && titleIdx < 0 {
 		for _, l := range lines {
-			if reCredit.MatchString(l) || reOrig.MatchString(l) || strings.Contains(strings.ToUpper(l), " BY") ||
+			if credit(l) || reOrig.MatchString(l) || strings.Contains(strings.ToUpper(l), " BY") ||
 				(len(norm(l)) >= 3 && strings.Contains(fn, norm(l))) || reSubtitle.MatchString(l) || remnantOf(l, ft) {
 				continue // part of the title, a description, or the title missing its big letters
 			}
@@ -416,6 +484,9 @@ func guessSong(lines []string, base, arranger string) songGuess {
 				break
 			}
 		}
+	}
+	if reNoOne.MatchString(g.artist) {
+		g.artist = "" // "AUTHORS: UNKNOWN"
 	}
 	if lineDate(g.artist) != "" || !strings.ContainsAny(strings.ToUpper(g.artist), "ABCDEFGHIJKLMNOPQRSTUVWXYZ") || remnantOf(g.artist, g.title) {
 		g.artist = "" // a date, or the title again with its big first letters drawn as graphics
