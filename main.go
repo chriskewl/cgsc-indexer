@@ -383,6 +383,9 @@ func betterMatch(old, nw Row) bool {
 	if nw["MB_ID"] == old["MB_ID"] {
 		return true // the same one, its tags read again
 	}
+	if old["MB_TYPE"] == "work" && nw["MB_TYPE"] != "work" {
+		return false // a composition is never swapped for one of its recordings
+	}
 	oy, ny := old["YR"], nw["YR"]
 	if ny == "" {
 		return false
